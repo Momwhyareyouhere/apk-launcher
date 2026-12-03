@@ -1016,13 +1016,31 @@ func goPthreadMutexattrSettype(a, t uintptr) int {
 	return 0
 }
 
+// goPthreadSelf must return the pthread_t pthread_create stored for this
+// thread: the engine saves that value (as its "main thread", for one) and
+// compares it with pthread_self() to decide whether it may run work directly or
+// has to wait for the other thread. With two different values a thread waits
+// for itself forever.
+//
 //go:noinline
-//go:nosplit
 func goPthreadSelf() uintptr {
 	if mainThreadOverride != 0 {
 		return mainThreadOverride
 	}
-	return getg()
+	g := getg()
+	gsMu.Lock()
+	gs := gsMap[g]
+	gsMu.Unlock()
+	return pthreadID(g, gs)
+}
+
+// pthreadID is the pthread_t of the thread running on goroutine g: its
+// pthread_create handle, or g itself for a thread the guest did not create.
+func pthreadID(g uintptr, gs *guestStack) uintptr {
+	if gs != nil && gs.handle != 0 {
+		return gs.handle
+	}
+	return g
 }
 
 // For forcing thread identity from outside the package.
@@ -1475,6 +1493,7 @@ func goPthreadCreate(threadp, attr, start, arg uintptr) int {
 		runtime.LockOSThread()
 		defer guestThreads.Add(-1)
 		g := getg()
+		getGuestStack(g).handle = p // before any guest code can ask
 		t.ret = uintptr(CallGuestInt3(start, arg, 0, 0))
 		// The goroutine is about to end, and the Go runtime will recycle its g
 		// struct for a later goroutine. Drop everything keyed by this g now, or

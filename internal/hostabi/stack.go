@@ -66,6 +66,10 @@ type guestStack struct {
 	goSP  uintptr
 	depth int
 
+	// handle is the pthread_t goPthreadCreate returned for this thread, or 0
+	// for a thread the guest did not create.
+	handle uintptr
+
 	mem     uintptr // start of the mapping, for munmap
 	memSize int
 }
@@ -143,8 +147,7 @@ type GuestThreadState struct { //nolint:revive // exported for cmd/rbxrt
 	RBP      uintptr
 	Depth    int
 	StackTop uintptr
-	// Thread is the guest's pthread_self() for this thread (its goroutine),
-	// which the engine's own log prints in its thread-id column (low bits).
+	// Thread is the guest's pthread_self() for this thread, which the engine's own log prints in its thread-id column (low bits).
 	Thread uintptr
 }
 
@@ -226,7 +229,7 @@ func GuestThreadsSnapshot() []GuestThreadState {
 			continue
 		}
 		out = append(out, GuestThreadState{
-			Thread:   owners[i],
+			Thread:   pthreadID(owners[i], gs),
 			Base:     gs.base,
 			RetPC:    *(*uintptr)(unsafe.Pointer(gs.base - guestCaptureRetPC)),
 			RBP:      *(*uintptr)(unsafe.Pointer(gs.base - guestCaptureRBP)),
