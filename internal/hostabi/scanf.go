@@ -531,12 +531,8 @@ func scanfCore(fmtv string, src *scanSrc, v *vaList) int {
 				assigned++
 			}
 		case 'n':
-			if !suppress {
-				p := uintptr(v.gp())
-				if p != 0 {
-					*(*int)(unsafe.Pointer(p)) = int(src.n)
-				}
-			}
+			// int* by default (4 bytes), or as the length modifier says.
+			storeInt(v, uint64(src.n), true, suppress, length)
 		default:
 			return assigned
 		}

@@ -412,8 +412,12 @@ func goCondattrDestroy(attr uintptr) int { return 0 }
 
 // --- math decomposers ----------------------------------------------------
 
+// ldexp(x, e): e is a C int. It arrives in EDI, and writing a 32-bit register
+// clears the upper half of RDI, so a negative exponent reads as a large
+// positive int64 unless it is taken as int32.
+//
 //go:noinline
-func goLdexp(x float64, e int) float64 { return math.Ldexp(x, e) }
+func goLdexp(x float64, e int32) float64 { return math.Ldexp(x, int(e)) }
 
 // modf(x, *iptr): returns fractional part, stores integral part at iptr.
 //
@@ -429,7 +433,7 @@ func goModf(x float64, iptr uintptr) float64 {
 //go:noinline
 func goFrexp(x float64, exp uintptr) float64 {
 	f, e := math.Frexp(x)
-	*(*int)(unsafe.Pointer(exp)) = e
+	*(*int32)(unsafe.Pointer(exp)) = int32(e) // C int: 4 bytes, not Go's 8
 	return f
 }
 

@@ -641,3 +641,19 @@ TEXT ·thunkX15Probe(SB), NOSPLIT|NOFRAME, $0-16
 	MOVQ -8(FS), R14
 	POPQ BP
 	RET
+
+// func thunkCallFI(thunk uintptr, x float64, n uintptr) float64
+// Calls a host thunk as C calls f(double x, int n): x in XMM0 and n in RDI,
+// exactly as the caller left the register (a C int written to EDI leaves the
+// upper half zero).
+TEXT ·thunkCallFI(SB), NOSPLIT|NOFRAME, $0-32
+	MOVQ thunk+0(FP), R11
+	MOVSD x+8(FP), X0
+	MOVQ n+16(FP), DI
+	PUSHQ BP // one push leaves SP 16-byte aligned for the call
+	CALL R11
+	XORPS X15, X15
+	MOVQ -8(FS), R14
+	POPQ BP
+	MOVSD X0, ret+24(FP)
+	RET

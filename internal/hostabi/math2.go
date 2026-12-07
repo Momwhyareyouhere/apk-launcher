@@ -90,21 +90,24 @@ func goFinitef(x float32) int {
 //go:noinline
 func goIlogb(x float64) int { return math.Ilogb(x) }
 
+// C's lround family rounds halfway cases away from zero (math.Round), not to
+// even: lroundf(2.5f) is 3.
+//
 //go:noinline
 //go:nosplit
-func goLlroundf(x float32) int64 { return int64(math.RoundToEven(float64(x))) }
+func goLlroundf(x float32) int64 { return int64(math.Round(float64(x))) }
 
 //go:noinline
 //go:nosplit
-func goLroundf(x float32) int64 { return int64(math.RoundToEven(float64(x))) }
+func goLroundf(x float32) int64 { return int64(math.Round(float64(x))) }
 
 //go:noinline
 //go:nosplit
-func goLlround(x float64) int64 { return int64(math.RoundToEven(x)) }
+func goLlround(x float64) int64 { return int64(math.Round(x)) }
 
 //go:noinline
 //go:nosplit
-func goLround(x float64) int64 { return int64(math.RoundToEven(x)) }
+func goLround(x float64) int64 { return int64(math.Round(x)) }
 
 //go:noinline
 func goSincos(x float64, sinp, cosp uintptr) {

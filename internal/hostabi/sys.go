@@ -93,6 +93,9 @@ func thunkPreserveProbe(thunk uintptr) uintptr
 // thunkX15Probe calls a host thunk with X15 full of ones (abi_amd64.s).
 func thunkX15Probe(thunk, arg uintptr)
 
+// thunkCallFI calls a host thunk as C calls f(double, int) (abi_amd64.s).
+func thunkCallFI(thunk uintptr, x float64, n uintptr) float64
+
 // CallGuest0 invokes a guest function with no arguments and returns its result.
 func CallGuest0(fn uintptr) uintptr {
 	return invokeGuest(fn, 0, 0, 0)
