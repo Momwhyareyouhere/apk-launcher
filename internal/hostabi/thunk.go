@@ -24,6 +24,7 @@ import (
 //	MOVQ R10, -24(R11)              ; record caller SP, per goroutine
 //	PUSHQ RBX/RBP/R12/R13/R14/R15   ; save the SysV callee-saved registers
 //	MOVQ FS:-8, R14                 ; load the Go g register (ABIInternal)
+//	XORPS X15, X15                  ; Go's fixed zero register (see xorpsX15)
 //	MOVQ DI, AX                     ; SysV integer arg 1 -> Go arg 1
 //	MOVQ SI, BX                     ; 2 -> 2
 //	MOVQ CX, DI                     ; 4 -> 4  (read before CX is overwritten)
@@ -62,6 +63,7 @@ import (
 // A trap thunk is:
 //
 //	MOVQ FS:-8, R14
+//	XORPS X15, X15
 //	MOVQ $name, AX         ; pointer to the symbol name (C string)
 //	MOVQ $trapGo, R11
 //	SUBQ $8, SP
@@ -107,8 +109,17 @@ func emitSubAddImm(b []byte, sub bool, imm int32) {
 }
 
 var goShimFSPrefix = []byte{0x64, 0x4C, 0x8B, 0x34, 0x25, 0xF8, 0xFF, 0xFF, 0xFF} // MOVQ FS:-8, R14
-var movR11Prefix = []byte{0x49, 0xBB}                                             // MOVQ imm64, R11
-var movAXPrefix = []byte{0x48, 0xB8}                                              // MOVQ imm64, AX
+// xorpsX15 clears X15 (XORPS X15, X15). Go's ABIInternal reserves X15 as a
+// fixed zero register: compiled Go code stores it to zero memory and locals
+// without loading it first. Under SysV, xmm15 is an ordinary caller-saved
+// register that C code (FMOD's mixer, for one) leaves holding sample data, so a
+// thunk that enters Go straight from guest code must clear it, as Go's own
+// ABI0-to-ABIInternal wrappers do. Without it, Go code called from the engine
+// "zeroes" with whatever the guest left there.
+var xorpsX15 = []byte{0x45, 0x0F, 0x57, 0xFF}
+
+var movR11Prefix = []byte{0x49, 0xBB} // MOVQ imm64, R11
+var movAXPrefix = []byte{0x48, 0xB8}  // MOVQ imm64, AX
 
 var (
 	arenaMu   sync.Mutex
@@ -246,6 +257,8 @@ func mkThunk(target uintptr) uintptr {
 	off += 2
 	copy(b[off:], goShimFSPrefix) // MOVQ FS:-8, R14
 	off += len(goShimFSPrefix)
+	copy(b[off:], xorpsX15) // XORPS X15, X15
+	off += len(xorpsX15)
 	copy(b[off:], []byte{0x48, 0x89, 0xF8}) // MOVQ DI, AX
 	off += 3
 	copy(b[off:], []byte{0x48, 0x89, 0xF3}) // MOVQ SI, BX
@@ -362,6 +375,8 @@ func mkTrapThunk(namePtr uintptr) uintptr {
 	off := 0
 	copy(b[off:], goShimFSPrefix)
 	off += len(goShimFSPrefix)
+	copy(b[off:], xorpsX15)
+	off += len(xorpsX15)
 	copy(b[off:], movAXPrefix)
 	off += len(movAXPrefix)
 	put64(b[off:], namePtr)

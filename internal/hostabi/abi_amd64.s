@@ -626,3 +626,18 @@ TEXT ·callGuestOnGuestStackWide(SB), NOSPLIT|NOFRAME, $0-40
 	MOVQ -8(FS), R14 // restore g before returning to Go
 	MOVQ AX, ret+32(FP)
 	RET
+
+// func thunkX15Probe(thunk, arg uintptr)
+// Fills X15 with ones, as SysV code is free to leave it, and calls a host
+// thunk with arg as SysV argument 1. TestThunkClearsX15 checks that Go code
+// behind the thunk still sees the zero register Go's ABIInternal promises.
+TEXT ·thunkX15Probe(SB), NOSPLIT|NOFRAME, $0-16
+	MOVQ thunk+0(FP), R11
+	MOVQ arg+8(FP), DI
+	PUSHQ BP // one push leaves SP 16-byte aligned for the call
+	PCMPEQL X15, X15
+	CALL R11
+	XORPS X15, X15 // Go code after us expects the zero register back
+	MOVQ -8(FS), R14
+	POPQ BP
+	RET

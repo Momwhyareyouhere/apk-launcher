@@ -90,6 +90,9 @@ func writeFSbase(addr uintptr)
 func clobberCalleeSaved()
 func thunkPreserveProbe(thunk uintptr) uintptr
 
+// thunkX15Probe calls a host thunk with X15 full of ones (abi_amd64.s).
+func thunkX15Probe(thunk, arg uintptr)
+
 // CallGuest0 invokes a guest function with no arguments and returns its result.
 func CallGuest0(fn uintptr) uintptr {
 	return invokeGuest(fn, 0, 0, 0)
