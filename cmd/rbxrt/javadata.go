@@ -172,7 +172,7 @@ func seedJavaValues() {
 	dev := hostabi.NewFakeObject(classDevice)
 	hostabi.SetFakeMethodResult(classGLJava, "getDeviceStaticParams", dev)
 	hostabi.SetFakeField(classDevice, "appBuildVariant", str("Production"))
-	hostabi.SetFakeField(classDevice, "appVersion", str("0.0.0.0"))
+	hostabi.SetFakeField(classDevice, "appVersion", str(activeProfile.version))
 	hostabi.SetFakeField(classDevice, "cpu64Bit", 1)
 	hostabi.SetFakeField(classDevice, "deviceName", str("rbxrt"))
 	hostabi.SetFakeField(classDevice, "deviceSku", str("rbxrt"))
@@ -226,7 +226,7 @@ func seedJavaValues() {
 	// reaches a socket stops there rather than at a wrong address.
 	hostabi.SetFakeMethodResult(classInitArgs, "platformParams", platform)
 	hostabi.SetFakeMethodResult(classInitArgs, "baseURL", str("https://www.roblox.com"))
-	hostabi.SetFakeMethodResult(classInitArgs, "userAgent", str("rbxrt/0.0.0.0"))
+	hostabi.SetFakeMethodResult(classInitArgs, "userAgent", str(appUserAgent()))
 	hostabi.SetFakeMethodResult(classInitArgs, "isTablet", 0)
 	hostabi.SetFakeMethodResult(classInitArgs, "isVrDevice", 0)
 	hostabi.SetFakeMethodResult("java/util/Collections$EmptyList", "size", 0)
@@ -366,4 +366,18 @@ func stageAPKTree(archive *apk.Archive, prefix, dstDir string) error {
 		}
 	}
 	return nil
+}
+
+// appUserAgent is the user agent the Android app hands the engine in
+// InitParams, in the app's own format (RobloxApplication in the APK's dex):
+//
+//	Mozilla/5.0 (<ram>MB; <w>x<h>; <xdpi>x<ydpi>; <w>x<h>; <device>; <release>) AppleWebKit/537.36 (KHTML, like Gecko)  ROBLOX Android App <version> Phone Hybrid()
+//
+// Roblox's join service reads the "ROBLOX Android App" part to tell which
+// client is joining; with any other agent it answers "You do not have
+// permission to join this experience". The geometry matches DisplayMetrics
+// below and the device is named rbxrt, as in DeviceStaticParams.
+func appUserAgent() string {
+	return fmt.Sprintf("Mozilla/5.0 (%dMB; %dx%d; %dx%d; %dx%d; %s; %s) AppleWebKit/537.36 (KHTML, like Gecko)  ROBLOX Android App %s Phone Hybrid()  ",
+		4096, 1280, 720, 160, 160, 1280, 720, "rbxrt rbxrt", androidRelease, activeProfile.version)
 }
