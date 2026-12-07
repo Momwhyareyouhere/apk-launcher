@@ -289,6 +289,7 @@ func openWayland(w, h int) error {
 		return fmt.Errorf("libwayland-egl is missing wl_egl_window_create")
 	}
 	buildXdgShell()
+	buildPointerLock()
 
 	if wl.display = callHostC(wl.fnConnect, &[9]uintptr{0}); wl.display == 0 {
 		return fmt.Errorf("cannot connect to Wayland display %q", os.Getenv("WAYLAND_DISPLAY"))
@@ -427,6 +428,8 @@ func wlOnGlobal(data, registry, name, iface, version uintptr) {
 		wl.shmName = uintptr(uint32(name))
 	case "zxdg_decoration_manager_v1":
 		wl.decorationMgrName = uintptr(uint32(name))
+	default:
+		wlLockGlobal(cstr(iface), uintptr(uint32(name)))
 	}
 }
 
@@ -546,7 +549,10 @@ func wlOnSeatCapabilities(data, seat, caps uintptr) {
 
 //go:noinline
 func wlOnPointerEnter(data, pointer, serial, surface, x, y uintptr) {
-	if wl.cursorSurface != 0 {
+	wlLock.enterSerial = uintptr(uint32(serial))
+	if hideCursor() {
+		wlShowCursor(false)
+	} else if wl.cursorSurface != 0 {
 		wlMarshal(pointer, wlPointerSetCursor, 0, 1, uintptr(uint32(serial)), wl.cursorSurface,
 			wl.cursorHotX, wl.cursorHotY)
 	}

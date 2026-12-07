@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -23,6 +24,9 @@ import (
 //	                                                            btn = actionButton-1
 //	NativeInputInterface.nativePassMouseWheel(x, y, vscroll)    on SCROLL
 //	NativeGLInterface.nativePassKeyEvent(down, scanCode, keyCode, isRepeat)
+//	NativeInputInterface.nativeGetMainWindowIsMouseLockedCenter() polled each
+//	                       iteration: while true the pointer is locked
+//	                       (hostabi.SetPointerLocked) and motion is relative
 //
 // Positions are in dp (pixels / DeviceUtils.getScreenDensity()); the runtime
 // reports a density of 1, so they are window pixels. Roblox handles a mouse
@@ -143,6 +147,7 @@ func inputDriver(im *loader.Image) func() {
 	buttonFn := exp(inputClass + "nativePassMouseButton")
 	wheelFn := exp(inputClass + "nativePassMouseWheel")
 	keyFn := exp(glClass + "nativePassKeyEvent")
+	lockFn := exp(inputClass + "nativeGetMainWindowIsMouseLockedCenter")
 	textFn := exp(glClass + "nativePassText")
 	syncFn := exp(glClass + "syncTextboxTextAndCursorPosition2")
 	returnFn := exp(glClass + "nativeReturnPressedFromOnScreenKeyboard")
@@ -166,9 +171,33 @@ func inputDriver(im *loader.Image) func() {
 	if textFn != 0 && syncFn != 0 && returnFn != 0 {
 		setupTextInput()
 	}
+	// In a game the engine draws its own cursor, so the desktop's is hidden
+	// over the window from the experience's start until it is left; the
+	// app's menus draw none.
+	var inGame atomic.Bool
+	hostabi.SetFakeMethodFunc(classNativeHelper, "gameActivity_onExperienceStart", func() uintptr {
+		inGame.Store(true)
+		return 0
+	})
+	left := func() uintptr {
+		inGame.Store(false)
+		return 0
+	}
+	hostabi.SetFakeMethodFunc(classNativeHelper, "gameActivity_onExperienceStop", left)
+	// Leaving with the in-game menu's Leave button reports only this one.
+	hostabi.SetFakeMethodFunc(classGLJava, "gameDidLeave", left)
 	go replayInput(os.Getenv("RBXRT_INPUT_REPLAY"))
 
 	return func() {
+		// The app polls whether the engine wants the mouse locked (first
+		// person, shift lock) and captures the pointer while it does.
+		if lockFn != 0 {
+			locked := hostabi.CallGuestInt3(lockFn, env, inputCls, 0)&0xff != 0
+			if locked != hostabi.PointerLocked() {
+				hostabi.SetPointerLocked(locked)
+			}
+		}
+		hostabi.SetCursorHidden(inGame.Load())
 		for _, e := range hostabi.PollInput() {
 			switch e.Kind {
 			case hostabi.InputPointer:
@@ -177,6 +206,10 @@ func inputDriver(im *loader.Image) func() {
 				case hostabi.PointerMove:
 					hostabi.CallGuestWide(moveFn, []uintptr{env, inputCls}, x, y, x-lastX, y-lastY)
 					lastX, lastY = x, y
+				case hostabi.PointerRelative:
+					// A captured pointer has no position of its own: the
+					// engine gets the motion, at the last position it saw.
+					hostabi.CallGuestWide(moveFn, []uintptr{env, inputCls}, lastX, lastY, e.DX, e.DY)
 				case hostabi.PointerDown, hostabi.PointerUp:
 					btn, ok := map[int]uintptr{hostabi.ButtonLeft: mouseButtonPrimary,
 						hostabi.ButtonRight: mouseButtonSecondary, hostabi.ButtonMiddle: mouseButtonTertiary}[e.Button]

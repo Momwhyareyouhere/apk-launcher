@@ -149,6 +149,10 @@ func x11Dispatch(ev uintptr) {
 	detail := uint32(i32(84))
 	switch typ {
 	case x11MotionNotify:
+		if pointerLocked.Load() {
+			x11LockedMotion(i32(64), i32(68))
+			return
+		}
 		pointerEvent(PointerMove, 0, x, y)
 	case x11ButtonPress, x11ButtonRelease:
 		switch detail {

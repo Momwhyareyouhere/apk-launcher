@@ -27,11 +27,12 @@ const (
 
 // Pointer actions.
 const (
-	PointerMove   = iota // motion, with or without a button held
-	PointerDown          // a button was pressed
-	PointerUp            // a button was released
-	PointerScroll        // wheel; Scroll holds the amount (positive = down)
-	PointerLeave         // the pointer left the window
+	PointerMove     = iota // motion, with or without a button held
+	PointerDown            // a button was pressed
+	PointerUp              // a button was released
+	PointerScroll          // wheel; Scroll holds the amount (positive = down)
+	PointerLeave           // the pointer left the window
+	PointerRelative        // mouse motion while the pointer is locked; DX, DY hold it
 )
 
 // Mouse buttons (Linux evdev codes, as both Wayland and our X11 mapping use).
@@ -51,6 +52,7 @@ type InputEvent struct {
 	Button int // evdev button code for PointerDown/PointerUp
 	X, Y   float32
 	Scroll float32
+	DX, DY float32 // PointerRelative: motion in pixels
 
 	// Key.
 	Down     bool
