@@ -69,6 +69,9 @@ the instance's paths filled in.
    makes at start: native flags, `nativeGameGlobalInit`, base URL, storage
    directories, device info, client settings (fetched live from Roblox's CDN),
    cookie handler and saved session, `InitWithParams`, `StartAppWithParams`.
+   `InitParams.userAgent` has the Android app's format (`... ROBLOX Android
+   App <version> Phone Hybrid()`): Roblox refuses to let any other client
+   join a game.
 6. **Main loop.** Once per frame: deliver input, pump
    `nativeCallMessagesFromMainThread` (the Java main-thread message queue), and
    save the session if cookies changed.
@@ -122,6 +125,13 @@ engine, and rbxrt makes the same calls (`cmd/rbxrt/input.go`):
 
 - mouse: `NativeInputInterface.nativePassMouseMove/Button/Wheel` (positions in
   dp; the runtime reports density 1)
+- mouse lock: `nativeGetMainWindowIsMouseLockedCenter()` is polled every frame;
+  while it is true the pointer is locked (`internal/hostabi/pointerlock.go`:
+  Wayland pointer constraints and relative pointer, or an X11 grab) and its
+  motion goes out as the `dx, dy` of `nativePassMouseMove`
+- cursor: in a game the engine draws its own, so the desktop cursor is hidden
+  over the window from `gameActivity_onExperienceStart` until the game is left
+  (`gameActivity_onExperienceStop` or `gameDidLeave`)
 - keys: `NativeGLInterface.nativePassKeyEvent(down, scanCode, keyCode, repeat)`
 - text boxes: the engine calls `showKeyboard(box)`/`hideKeyboard()`; while a
   box is focused, edits go to `syncTextboxTextAndCursorPosition2(text, cursor)`
@@ -201,7 +211,8 @@ General:
 RBXRT_DEBUG_JNI=1       JNI call trace (first 300; raise with RBXRT_JNI_TRACE_LIMIT)
 RBXRT_DEBUG_GFX=1       window, EGL and per-frame GL call counts
 RBXRT_DEBUG_INPUT=1     every mouse/key/text event sent to the engine
-RBXRT_DEBUG_AUDIO=1     AAudio streams (open, start, stop, errors)
+RBXRT_DEBUG_AUDIO=1     AAudio streams (open, start, stop, errors) and a
+                        once-a-second summary of the samples the engine writes
 RBXRT_DEBUG_DL=1        every dlopen/dlsym and its result
 RBXRT_DEBUG_SESSION=1   cookie names (never values) and login reports
 RBXRT_DEBUG_NET=1       getaddrinfo and socket traffic (=full dumps transfers)

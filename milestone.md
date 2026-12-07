@@ -152,6 +152,21 @@ What it took, on top of milestone 11:
   ...) and a **logged-out boot** (no `nativeAppBridgeStartLuaAppDM` unless
   `RBXRT_LUA_APP_LOGGED_IN=1`).
 
+## Joining games
+
+Joining a game works (signed in with Quick Sign-in). Two fixes got there:
+
+- **pthread_self.** The engine stores its main thread's `pthread_t` and
+  compares it with `pthread_self()` to decide whether to run queued work or
+  wait for that thread. The two differed, so on joining the main thread waited
+  for itself forever (`drainRenderingJobs`): the old "freeze when joining".
+- **User agent.** `gamejoin.roblox.com/v1/join-game` answered every join with
+  "You do not have permission to join this experience" while the engine's
+  user agent (from `InitParams.userAgent`) was `rbxrt/0.0.0.0`. It is now the
+  app's own format, from `RobloxApplication` in the dex:
+  `Mozilla/5.0 (<ram>MB; <w>x<h>; ...) ... ROBLOX Android App <version> Phone Hybrid()`,
+  filled with rbxrt's display geometry and device name.
+
 ## Input
 
 Mouse and keyboard reach the engine through Roblox's own Java-side natives,
@@ -166,6 +181,17 @@ found by reading the APK's dex (`uk.f` and `h` call them):
   cursor)`. Enter goes to `nativeReturnPressedFromOnScreenKeyboard(box)` +
   `nativePassText(box, text, true, cursor)`; the engine ignores `nativePassText`
   when the flag is false.
+
+Mouse lock: the Java app polls
+`NativeInputInterface.nativeGetMainWindowIsMouseLockedCenter()` and captures
+the pointer while it returns true (first person, Shift Lock). rbxrt polls it
+every frame and locks the pointer (Wayland pointer constraints + relative
+pointer, or an X11 grab with warping); the engine then gets the motion as the
+`dx, dy` of `nativePassMouseMove`. In a game the engine draws its own cursor,
+so the desktop cursor is hidden over the window from
+`NativeHelper.gameActivity_onExperienceStart` until the game is left
+(`gameActivity_onExperienceStop` or `NativeGLJavaInterface.gameDidLeave`;
+leaving through the in-game menu sends only the latter).
 
 GameActivity's `onTouchEventNative` accepts events but the app ignores them;
 Roblox does not read input from the native-app-glue queue.
@@ -213,13 +239,18 @@ Only five `long double` math helpers are still bound to traps.
   rate-limited (429) when nobody is signed in.
 - The engine's own Vulkan renderer does not load ("Unable to load Vulkan API");
   it falls back to GLES, which runs on Vulkan through zink anyway.
-- Audio is untested in the engine: FMOD opens its output only when a game
-  runs, which needs a signed-in session. AAudio itself works on the host
-  (`TestAAudioPlayback`). The microphone is not supported (input streams are
-  refused).
+- Games are silent. FMOD opens its AAudio stream when a game starts and its
+  callback runs at the right rate (about 100 bursts of 480 frames a second),
+  but what it writes is not sound: zeros for the first seconds, then a nearly
+  constant offset that drifts to about -2.0..-2.5, each value held for
+  thousands of frames, with almost no zero crossings (`RBXRT_DEBUG_AUDIO=1`
+  prints a summary every second). Ruled out so far: the semaphores, missing
+  AAudio entry points, and host thunks leaving X15 (Go's zero register)
+  nonzero, which was a real bug but not this one. The microphone is not
+  supported (input streams are refused).
 - No hardware video decoding: `AMediaCodec` reports no codec, as a device
   without one does.
 
-Current focus: signing in (a Roblox session), which gates games and audio.
+Current focus: game audio.
 
-Last updated: 2026-11-26
+Last updated: 2026-12-07
