@@ -13,13 +13,14 @@ emulator, no virtual machine. Open source and written in Go.
 - Signing in with Quick Sign-in, and staying signed in
 - Mouse and keyboard, in your own keyboard layout
 - Joining games, with the mouse locked in first person
+- Game audio
 - Wayland and X11
 - Hardware-accelerated graphics
 
 Not yet:
 
 - Signing in with a password (use Quick Sign-in instead)
-- Game audio (games are silent for now)
+- The app can stop responding after you leave a game (restart rbxrt)
 - Text you type only shows up after you click out of the text box
 - Voice chat and camera
 
@@ -106,7 +107,7 @@ checks it before every start. No Roblox code is included in this repository.
 - [x] Sign in and stay signed in
 - [ ] Password sign-in
 - [x] Joining games
-- [ ] Game audio
+- [x] Game audio
 - [ ] Launcher, multiple instances, Flatpak/AppImage packages
 
 Progress notes are in [milestone.md](milestone.md); how it all works is in

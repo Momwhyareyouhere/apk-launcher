@@ -211,6 +211,7 @@ General:
 RBXRT_DEBUG_JNI=1       JNI call trace (first 300; raise with RBXRT_JNI_TRACE_LIMIT)
 RBXRT_DEBUG_GFX=1       window, EGL and per-frame GL call counts
 RBXRT_DEBUG_INPUT=1     every mouse/key/text event sent to the engine
+RBXRT_DEBUG_FPS=1       frames per second and the slowest frame, once a second
 RBXRT_DEBUG_AUDIO=1     AAudio streams (open, start, stop, errors) and a
                         once-a-second summary of the samples the engine writes
 RBXRT_DEBUG_DL=1        every dlopen/dlsym and its result
@@ -226,6 +227,10 @@ RBXRT_WALK=1            dump the guest frame chain at a fatal exit
 RBXRT_GOMAXPROCS=<n>    Go scheduler size (default 256)
 RBXRT_BREAK=<offsets>   int3 at these image offsets (hex, comma-separated), for gdb
 RBXRT_GDB_STOP=<file>   write the image base to <file> and SIGTRAP once
+
+kill -USR1 <pid>        print, without stopping rbxrt, what the Java main loop
+                        is doing, every goroutine's stack and every guest
+                        thread's frame chain (for a frozen or stuck run)
 ```
 
 `RBXRT_BREAK` needs gdb to start rbxrt itself (Yama `ptrace_scope` 1 forbids

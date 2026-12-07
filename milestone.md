@@ -167,6 +167,17 @@ Joining a game works (signed in with Quick Sign-in). Two fixes got there:
   `Mozilla/5.0 (<ram>MB; <w>x<h>; ...) ... ROBLOX Android App <version> Phone Hybrid()`,
   filled with rbxrt's display geometry and device name.
 
+## Game audio
+
+Games have sound. FMOD's AAudio callback copies from a ring buffer that its
+mixer thread fills, and the mixer's output was garbage (a drifting offset
+around -2) because rbxrt's `ldexp(double, int)` took its C `int` exponent as a
+Go `int`: a negative exponent written to EDI arrives with the upper half of
+RDI clear, so `ldexp(1024, -10)` returned +Inf. FMOD's decoders use `ldexp`
+with negative exponents. The same pass fixed `frexp` (wrote 8 bytes through
+a C `int*`), `scanf`'s `%n` (same), and the `lround` family (rounded halves
+to even instead of away from zero).
+
 ## Input
 
 Mouse and keyboard reach the engine through Roblox's own Java-side natives,
@@ -239,18 +250,13 @@ Only five `long double` math helpers are still bound to traps.
   rate-limited (429) when nobody is signed in.
 - The engine's own Vulkan renderer does not load ("Unable to load Vulkan API");
   it falls back to GLES, which runs on Vulkan through zink anyway.
-- Games are silent. FMOD opens its AAudio stream when a game starts and its
-  callback runs at the right rate (about 100 bursts of 480 frames a second),
-  but what it writes is not sound: zeros for the first seconds, then a nearly
-  constant offset that drifts to about -2.0..-2.5, each value held for
-  thousands of frames, with almost no zero crossings (`RBXRT_DEBUG_AUDIO=1`
-  prints a summary every second). Ruled out so far: the semaphores, missing
-  AAudio entry points, and host thunks leaving X15 (Go's zero register)
-  nonzero, which was a real bug but not this one. The microphone is not
-  supported (input streams are refused).
+- After leaving a game the app can stop responding to input while it keeps
+  rendering. Not yet diagnosed: `kill -USR1 <pid>` prints where the Java main
+  loop is, every goroutine's Go stack and every guest thread's frame chain.
+- The microphone is not supported (input streams are refused).
 - No hardware video decoding: `AMediaCodec` reports no codec, as a device
   without one does.
 
-Current focus: game audio.
+Current focus: the unresponsive app after leaving a game.
 
 Last updated: 2026-12-07
