@@ -225,6 +225,7 @@ func goAAudioBuilderOpenStream(h, out uintptr) int {
 		burst: aaudioBurstFrames, bufSize: 2 * aaudioBurstFrames, capacity: 8 * aaudioBurstFrames,
 		dataCB: b.dataCB, dataUser: b.dataUser, errorCB: b.errorCB, errorUser: b.errorUser,
 	}
+	audioLog("open: builder format %d capacity %d", b.format, b.capacity)
 	if b.capacity > s.capacity {
 		s.capacity = b.capacity
 	}
@@ -380,6 +381,7 @@ func (s *aaudioStream) callbackThread(h uintptr) {
 	buf := make([]byte, int(s.burst)*s.frameBytes())
 	p := uintptr(unsafe.Pointer(&buf[0]))
 	var perr int32
+	var stats burstStats
 	for {
 		s.mu.Lock()
 		running := s.state == aaudioStateStarted
@@ -393,6 +395,9 @@ func (s *aaudioStream) callbackThread(h uintptr) {
 			s.setState(aaudioStateStopped)
 			s.mu.Unlock()
 			return
+		}
+		if debugAudio {
+			stats.add(s, buf, h)
 		}
 		if int32(callHostC(pulse.write, &[9]uintptr{s.pa, p, uintptr(len(buf)),
 			uintptr(unsafe.Pointer(&perr))})) < 0 {
@@ -489,6 +494,7 @@ func goAAudioStreamGetCapacity(h uintptr) int {
 func goAAudioStreamSetBufferSize(h, frames uintptr) int {
 	return streamInt(h, func(s *aaudioStream) int32 {
 		n := int32(frames)
+		audioLog("stream %#x: setBufferSizeInFrames(%d)", h, n)
 		if n < s.burst {
 			n = s.burst
 		}
@@ -579,3 +585,55 @@ func pulseOpen(s *aaudioStream) (uintptr, error) {
 
 // aaudioErrorCode passes a negative aaudio_result_t as an int32 argument.
 func aaudioErrorCode(e int32) uintptr { return uintptr(uint32(e)) }
+
+// burstStats summarizes, once a second, what the engine's data callback wrote
+// (RBXRT_DEBUG_AUDIO): silence, a stuck value or real signal tell different
+// stories when the game is quiet.
+type burstStats struct {
+	n, frames     int
+	min, max, sum float64
+	zeroCross     int
+	last          float64
+	started       time.Time
+}
+
+func (b *burstStats) add(s *aaudioStream, buf []byte, h uintptr) {
+	if b.started.IsZero() {
+		b.started = time.Now()
+		b.min, b.max = 1e9, -1e9
+	}
+	ch := int(s.channels)
+	for i := 0; i+ch <= len(buf)/sampleBytes(s); i += ch {
+		var v float64
+		if s.format == aaudioFormatI16 {
+			v = float64(int16(uint16(buf[2*i])|uint16(buf[2*i+1])<<8)) / 32768
+		} else {
+			v = float64(*(*float32)(unsafe.Pointer(&buf[4*i])))
+		}
+		if v < b.min {
+			b.min = v
+		}
+		if v > b.max {
+			b.max = v
+		}
+		if (v < 0) != (b.last < 0) {
+			b.zeroCross++
+		}
+		b.last = v
+		b.sum += v
+		b.frames++
+	}
+	b.n++
+	if time.Since(b.started) >= time.Second {
+		audioLog("stream %#x: %d callbacks, %d frames, left min %.4f max %.4f mean %.4f, %d zero crossings",
+			h, b.n, b.frames, b.min, b.max, b.sum/float64(max(b.frames, 1)), b.zeroCross)
+		*b = burstStats{}
+	}
+}
+
+func sampleBytes(s *aaudioStream) int {
+	if s.format == aaudioFormatI16 {
+		return 2
+	}
+	return 4
+}
