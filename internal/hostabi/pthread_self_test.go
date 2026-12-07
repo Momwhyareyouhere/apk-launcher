@@ -6,6 +6,11 @@ import (
 	"unsafe"
 )
 
+// pthreadTestOut holds the test's out-parameters, written through uintptrs: a
+// local variable could sit on a goroutine stack that moves when it grows,
+// leaving the write in the old copy. A package-level variable never moves.
+var pthreadTestOut struct{ created, self [2]uintptr }
+
 // TestPthreadSelfMatchesCreate checks that a guest thread sees, as
 // pthread_self(), the pthread_t its creator got from pthread_create.
 func TestPthreadSelfMatchesCreate(t *testing.T) {
@@ -19,7 +24,8 @@ func TestPthreadSelfMatchesCreate(t *testing.T) {
 	arenaMakeExec()
 	start := uintptr(unsafe.Pointer(&b[0]))
 
-	var created, self [2]uintptr
+	created, self := &pthreadTestOut.created, &pthreadTestOut.self
+	*created, *self = [2]uintptr{}, [2]uintptr{}
 	for i := range created {
 		if r := goPthreadCreate(uintptr(unsafe.Pointer(&created[i])), 0, start, 0); r != 0 {
 			t.Fatalf("pthread_create: %d", r)

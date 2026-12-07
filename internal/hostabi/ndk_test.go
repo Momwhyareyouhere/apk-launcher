@@ -25,6 +25,15 @@ func fakeAudioCallback(stream, user, data, frames uintptr) int {
 // TestAAudioPlayback opens an output stream the way FMOD does (callback mode,
 // unspecified rate/channels), plays a second of silence through the sound
 // server and checks the callback is paced at the device rate.
+// aaudioTestOut holds the AAudio tests' out-parameters. The functions under
+// test write through a uintptr; a local variable could be on a goroutine stack
+// that grows (and so moves) during the call, leaving the write in the stack's
+// old copy. A package-level variable never moves.
+var aaudioTestOut struct {
+	b, s uintptr
+	next int32
+}
+
 func TestAAudioPlayback(t *testing.T) {
 	if !hostDlAvailable() || pulseLoad() != nil {
 		t.Skip("no PulseAudio client library")
@@ -32,17 +41,18 @@ func TestAAudioPlayback(t *testing.T) {
 	cb := mkThunk(funcAddr(fakeAudioCallback))
 	arenaMakeExec()
 
-	var b uintptr
-	if r := goAAudioCreateStreamBuilder(uintptr(unsafe.Pointer(&b))); r != aaudioOK {
+	out := &aaudioTestOut
+	if r := goAAudioCreateStreamBuilder(uintptr(unsafe.Pointer(&out.b))); r != aaudioOK {
 		t.Fatalf("createStreamBuilder = %d", r)
 	}
+	b := out.b
 	goAAudioBuilderSetDirection(b, aaudioDirectionOutput)
 	goAAudioBuilderSetFormat(b, aaudioFormatFloat)
 	goAAudioBuilderSetDataCallback(b, cb, 0)
-	var s uintptr
-	if r := goAAudioBuilderOpenStream(b, uintptr(unsafe.Pointer(&s))); r != aaudioOK {
+	if r := goAAudioBuilderOpenStream(b, uintptr(unsafe.Pointer(&out.s))); r != aaudioOK {
 		t.Skipf("openStream = %d (no sound server?)", r)
 	}
+	s := out.s
 	goAAudioBuilderDelete(b)
 	if rate, ch := goAAudioStreamGetSampleRate(s), goAAudioStreamGetChannelCount(s); rate != 48000 || ch != 2 {
 		t.Fatalf("stream is %d Hz %d ch, want 48000 Hz stereo", rate, ch)
@@ -52,8 +62,8 @@ func TestAAudioPlayback(t *testing.T) {
 	if r := goAAudioStreamStart(s); r != aaudioOK {
 		t.Fatalf("requestStart = %d", r)
 	}
-	var next int32
-	goAAudioStreamWaitForStateChange(s, aaudioStateStarting, uintptr(unsafe.Pointer(&next)), uintptr(time.Second))
+	goAAudioStreamWaitForStateChange(s, aaudioStateStarting, uintptr(unsafe.Pointer(&out.next)), uintptr(time.Second))
+	next := out.next
 	if next != aaudioStateStarted {
 		t.Fatalf("state after start = %d, want started", next)
 	}
@@ -77,10 +87,16 @@ func TestAAudioPlayback(t *testing.T) {
 }
 
 func TestAAudioRefusesInput(t *testing.T) {
-	var b, s uintptr
-	goAAudioCreateStreamBuilder(uintptr(unsafe.Pointer(&b)))
+	out := &aaudioTestOut
+	*out = struct {
+		b, s uintptr
+		next int32
+	}{}
+	goAAudioCreateStreamBuilder(uintptr(unsafe.Pointer(&out.b)))
+	b := out.b
 	goAAudioBuilderSetDirection(b, 1) // AAUDIO_DIRECTION_INPUT
-	if r := goAAudioBuilderOpenStream(b, uintptr(unsafe.Pointer(&s))); r != aaudioErrorUnavailable || s != 0 {
+	r := goAAudioBuilderOpenStream(b, uintptr(unsafe.Pointer(&out.s)))
+	if s := out.s; r != aaudioErrorUnavailable || s != 0 {
 		t.Fatalf("input stream: result %d stream %#x, want unavailable and NULL", r, s)
 	}
 }
