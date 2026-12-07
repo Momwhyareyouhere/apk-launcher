@@ -192,7 +192,9 @@ func inputDriver(im *loader.Image) func() {
 		// The app polls whether the engine wants the mouse locked (first
 		// person, shift lock) and captures the pointer while it does.
 		if lockFn != 0 {
+			mainLoopAt("nativeGetMainWindowIsMouseLockedCenter")
 			locked := hostabi.CallGuestInt3(lockFn, env, inputCls, 0)&0xff != 0
+			mainLoopAt("input")
 			if locked != hostabi.PointerLocked() {
 				hostabi.SetPointerLocked(locked)
 			}

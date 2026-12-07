@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // The graphics platform layer.
@@ -364,8 +365,38 @@ func goEglMakeCurrent(display, draw, read, ctx uintptr) uintptr {
 	return r
 }
 
+// debugFPS prints the frame rate once a second (RBXRT_DEBUG_FPS=1), for
+// comparing settings and drivers.
+var (
+	debugFPS      = os.Getenv("RBXRT_DEBUG_FPS") != ""
+	fpsFrames     int
+	fpsWorst      time.Duration
+	fpsLast, fpsT time.Time
+)
+
+func countFrame() {
+	now := time.Now()
+	if !fpsLast.IsZero() {
+		if d := now.Sub(fpsLast); d > fpsWorst {
+			fpsWorst = d
+		}
+	} else {
+		fpsT = now
+	}
+	fpsLast = now
+	fpsFrames++
+	if d := now.Sub(fpsT); d >= time.Second {
+		writeStderrRaw(fmt.Sprintf("rbxrt: fps %.1f (slowest frame %.0f ms)\n",
+			float64(fpsFrames)/d.Seconds(), float64(fpsWorst)/float64(time.Millisecond)))
+		fpsFrames, fpsWorst, fpsT = 0, 0, now
+	}
+}
+
 //go:noinline
 func goEglSwapBuffers(display, surface uintptr) uintptr {
+	if debugFPS {
+		countFrame()
+	}
 	if n := atomic.AddInt64(&eglSwapCount, 1); debugGFX && n%60 == 0 {
 		writeStderrRaw(fmt.Sprintf("rbxrt: gfx: swap %d: last 60 frames: %s\n", n, glCallCounts()))
 	}

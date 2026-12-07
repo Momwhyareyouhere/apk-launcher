@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -369,6 +370,8 @@ func launchGameActivity(im *loader.Image, handle uintptr) error {
 		pump = func() int {
 			step()
 			if inner != nil {
+				mainLoopAt("nativeCallMessagesFromMainThread")
+				defer mainLoopAt("idle")
 				return inner()
 			}
 			return 0
@@ -910,9 +913,30 @@ func gdbStop(bias uintptr) {
 	syscall.Tgkill(os.Getpid(), syscall.Gettid(), syscall.SIGTRAP)
 }
 
+// mainLoopStep records what the "Java main" loop is doing and since when, so a
+// thread dump can say where a stuck loop (no input reaching the engine) is.
+var mainLoopStep atomic.Value // mainLoopState
+
+type mainLoopState struct {
+	what  string
+	since time.Time
+}
+
+func mainLoopAt(what string) { mainLoopStep.Store(mainLoopState{what, time.Now()}) }
+
 // dumpGuestThreads prints every guest thread's most recent host call and its
 // guest frame chain (image offsets), for finding what a stuck engine waits on.
+// The SIGUSR1 dump also says where the Java main loop is and prints every
+// goroutine's Go stack.
 func dumpGuestThreads(im *loader.Image, tag string) {
+	if st, ok := mainLoopStep.Load().(mainLoopState); ok {
+		fmt.Fprintf(os.Stderr, "%s: java main loop: %s for %v\n", tag, st.what, time.Since(st.since).Round(time.Millisecond))
+	}
+	if tag == "SIGUSR1" {
+		buf := make([]byte, 1<<20)
+		n := runtime.Stack(buf, true)
+		fmt.Fprintf(os.Stderr, "%s: goroutines:\n%s\n", tag, buf[:n])
+	}
 	for _, ts := range hostabi.GuestThreadsSnapshot() {
 		what := im.CallSiteName(ts.RetPC)
 		if what == "" {
