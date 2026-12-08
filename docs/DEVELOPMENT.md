@@ -31,6 +31,7 @@ the engine image.
 | `internal/engine` | ELF analysis of `libroblox.so`: imports, exports, relocations (incl. Android APS2 packed relocations), version |
 | `internal/loader` | Maps the ELF, applies relocations and protections, resolves imports, runs constructors, implements `dlopen`/`dlsym` |
 | `internal/hostabi` | Everything the engine calls: libc, pthreads/TLS, JNI, NDK APIs, graphics, input, audio |
+| `internal/arm64emu` | cgo binding to the arm64emu library (build tag `arm64emu`) |
 | `cmd/rbxrt` | The CLI and the "Java app" that drives the engine (boot sequence, input delivery, sessions) |
 
 ## Commands
@@ -44,6 +45,7 @@ rbxrt manifest <apk>              print the binary manifest
 rbxrt inspect <apk>               print signing certificate details
 rbxrt engine <lib.so> [import NAME...]   ELF import/export/relocation analysis
 rbxrt load <lib.so> [--init] [--jni] [--entry] [--launch] [--gfx] [--trace]
+rbxrt-arm64 arm64 <instance | lib.so> [--apk <file.apk>] [--jni]   the arm64-v8a engine in the emulator
 ```
 
 `load` runs the stages one at a time, which is useful when something breaks:
@@ -201,6 +203,43 @@ recursed until the stack ran out because the engine's task scheduler had not
 yet created a per-thread context. Current builds start the scheduler themselves,
 so that patch, and every other image patch, has been removed.
 
+## ARM64 mode
+
+`rbxrt-arm64 arm64` runs the APK's arm64-v8a engine in
+[arm64emu](https://github.com/Momwhyareyouhere/arm64emu) instead of the
+x86_64 one natively. It is a separate build (`./build-arm64.sh`, build tag
+`arm64emu`) that links `../arm64emu/libarm64emu.a`; the normal `rbxrt` binary
+does not contain it. The build script writes the library's checksum into
+`internal/arm64emu/libstamp.go`, because Go does not notice a changed C
+library named only in `#cgo LDFLAGS`.
+
+Everything above the engine is shared with the normal mode: the same JNI,
+Java values, boot sequence and NDK functions answer the ARM64 code.
+`internal/hostabi/arm64emu.go` decides how each import is served:
+
+- **Callback**: a Go function of rbxrt's, reached through an ARM64 stub. Most
+  imports are these. Structs whose layout differs between x86_64 and ARM64
+  (`stat`, `epoll_event`, ...) are converted in `arm64structs.go`.
+- **Native**: a host C function (Mesa's GL, for example), called directly.
+- **The emulator's own**: thread functions (pthreads run as real host
+  threads in arm64emu), `printf`-style functions, and pure functions such as
+  `strlen`, `memcpy` and `clock_gettime`.
+
+Only one emulated thread runs ARM64 code at a time (arm64emu's global lock).
+A callback gives the lock away while Go code runs and queues for it again,
+which is what lets threads block in Go, but it costs a thread switch. That is
+why pure functions stay in the emulator: as callbacks, the engine's ~100,000
+`strlen`/`memcmp`/`clock_gettime` calls a second each cost a round of thread
+switches. For the same reason `ALooper_pollOnce(0)` waits up to 1 ms after 64
+empty polls in a row instead of spinning.
+
+errno: while a goroutine serves a callback, `errnoPtr()` returns the calling
+emulated thread's own errno (`arm64ErrnoOf`), not a shared variable.
+
+The emulator is about 60 times slower than native code (`make bench` in
+arm64emu), so the boot takes a minute or two: raise `RBXRT_BOOT_WATCHDOG` and
+`RBXRT_LAUNCH_HOLD_SECS`.
+
 ## Debugging switches
 
 Everything is quiet by default. All of these are environment variables.
@@ -235,6 +274,21 @@ kill -USR1 <pid>        print, without stopping rbxrt, what the Java main loop
 
 `RBXRT_BREAK` needs gdb to start rbxrt itself (Yama `ptrace_scope` 1 forbids
 attaching).
+
+ARM64 mode (arm64emu):
+
+```
+ARM64EMU_PROFILE=1      every 30 s: instructions/s, lock handovers/s, CPU use,
+                        the hottest guest code and the most called imports
+ARM64EMU_BACKTRACE=1    host call chain when a crash happens in ARM64 code
+ARM64EMU_VERBOSE=1      loader messages (missing imports, dlopen/dlsym)
+```
+
+In the ARM64 mode, `kill -USR1 <pid>` also prints every emulated thread: its
+PC and return address (library + offset) and the import it is inside. The same
+dump appears by itself when a frame pump call into the engine is stuck for 20
+seconds. The library is stripped: disassemble around an offset with
+`llvm-objdump -d --start-address=0x... --stop-address=0x... libroblox.so`.
 
 Boot:
 

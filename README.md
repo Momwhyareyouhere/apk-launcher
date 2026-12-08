@@ -44,6 +44,49 @@ go build -o rbxrt ./cmd/rbxrt
 The first `run` downloads the Roblox Android app (about 230 MB) and checks
 that it really comes from Roblox. Close the window or press Ctrl-C to quit.
 
+### Using your own APK
+
+If you already have the Roblox APK, rbxrt can use it instead of downloading
+one:
+
+```sh
+./rbxrt run ~/rbxrt-instance --apk ~/Downloads/roblox.apk
+```
+
+It has to be the official, unmodified APK with the x86_64 engine inside (the
+universal APK, not an ARM-only one); rbxrt checks Roblox's signature and refuses
+anything else. The file is copied into the instance, so later runs need no
+`--apk`.
+
+To see whether an APK is genuine before using it:
+
+```sh
+./rbxrt inspect ~/Downloads/roblox.apk
+```
+
+It shows who signed the file and gives a verdict: `GENUINE ROBLOX APK`,
+`NOT A ROBLOX APK` (intact, but re-signed by someone else, as "modded" APKs
+are) or `NOT A VALID SIGNED APK` (damaged or changed after signing). Several
+files can be checked at once.
+
+### ARM64 mode (experimental)
+
+rbxrt can also run the engine for phones (`lib/arm64-v8a`) instead of the PC
+one, through [arm64emu](https://github.com/Momwhyareyouhere/arm64emu), an ARM64
+emulator written for this project. It needs arm64emu checked out next to rbxrt
+(`../arm64emu`):
+
+```sh
+./build-arm64.sh                       # builds arm64emu and rbxrt-arm64
+RBXRT_BOOT_WATCHDOG=240 RBXRT_LAUNCH_HOLD_SECS=400 \
+  ./rbxrt-arm64 arm64 ~/rbxrt-instance [--apk ~/Downloads/roblox.apk]
+```
+
+It boots and draws frames, but it is far too slow to play (well under one
+frame per second), and the window appears only after a minute or two. `--apk`
+works as in `run`, except that it needs the arm64-v8a engine, so ARM-only APKs
+are fine here.
+
 To update Roblox later:
 
 ```sh
@@ -81,6 +124,7 @@ An *instance* is one Roblox installation. You can have several.
 ~/rbxrt-instance/
   base.apk                  the Roblox app (checked before every use)
   lib/x86_64/libroblox.so   the Roblox engine, unpacked from base.apk
+  lib/arm64-v8a/libroblox.so  the phone engine, for the ARM64 mode
   data/                     app data, caches and your saved login
   data/appData/logs/        Roblox's own log files
 ```
@@ -108,6 +152,7 @@ checks it before every start. No Roblox code is included in this repository.
 - [ ] Password sign-in
 - [x] Joining games
 - [x] Game audio
+- [ ] ARM64 engine through arm64emu (boots and draws; far too slow to play)
 - [ ] Launcher, multiple instances, Flatpak/AppImage packages
 
 Progress notes are in [milestone.md](milestone.md); how it all works is in

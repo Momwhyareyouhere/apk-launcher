@@ -237,6 +237,32 @@ are NULL, as on an older Android release, never a trap).
 
 Only five `long double` math helpers are still bound to traps.
 
+## ARM64 mode
+
+The APK's arm64-v8a engine now runs in arm64emu, an ARM64 emulator written for
+rbxrt (`./build-arm64.sh`, then `rbxrt-arm64 arm64 <instance>`). The whole boot
+runs (constructors, `JNI_OnLoad`, `initializeNativeCode`, the lifecycle,
+`StartApp`, the Lua app), EGL comes up and frames are presented: a 240-second
+run drew 75 frames without a crash.
+
+What it took on the rbxrt side:
+
+- the driver's `eglGetProcAddress` was looked up only under
+  `RBXRT_DEBUG_GFX`; without it extension functions such as
+  `glBufferStorageEXT` came back as 0 and the engine called address 0
+- errno was one variable shared by every emulated thread (a futex's EAGAIN
+  leaked into another thread's failed `stat`, and boost threw); each emulated
+  thread now has its own
+- `ALooper_pollOnce(0)` was called 70,000 times a second by an idle
+  GameActivity loop; it now waits up to 1 ms after 64 empty polls
+- pure functions (`strlen`, `memcmp`, `clock_gettime`, ...) run in the
+  emulator instead of as Go callbacks, which each cost a thread switch
+- `--apk` for the ARM64 mode (ARM-only APKs accepted), `base.apk` verified
+  before every ARM64 run, and the engine unpacked again when the APK changes
+
+Speed is the limit: about 30 million ARM64 instructions a second against
+roughly 60 times that natively, so under one frame per second.
+
 ## Known open issues
 
 - Text typed into a focused text box shows up only after the box loses focus:
@@ -257,6 +283,6 @@ Only five `long double` math helpers are still bound to traps.
 - No hardware video decoding: `AMediaCodec` reports no codec, as a device
   without one does.
 
-Current focus: the unresponsive app after leaving a game.
+Current focus: the unresponsive app after leaving a game; the ARM64 mode's speed.
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
