@@ -419,6 +419,7 @@ func goAndroidLogBufWrite(bufID, prio, tag, msg uintptr) int {
 }
 
 func writeLog(tag, msg string) {
+	leaveTraceLog(msg)
 	writeStderrRaw("rbxrt: [" + tag + "] " + msg + "\n")
 }
 

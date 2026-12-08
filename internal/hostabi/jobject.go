@@ -205,6 +205,7 @@ func jniReport(kind string, m jniMember) {
 func jniCallInstance(_ uintptr, obj, mid, arg uintptr) uintptr {
 	m := jniMethodIds[mid]
 	cls := jniObjectClass(obj)
+	leaveTraceCall("call", cls, m)
 	// MainGameActivity's init-params path asks its ClassLoader to resolve
 	// native model classes. A real CallObjectMethod carries the requested
 	// class name as its first argument; mirror ART by returning that class
@@ -252,6 +253,7 @@ func jniCallStatic(cls, mid, arg uintptr) uintptr {
 	if name == "" {
 		name = m.class
 	}
+	leaveTraceCall("static", name, m)
 	if name == "com/roblox/engine/jni/NativeGLJavaInterface" && m.name == "getImplementation" {
 		return jniNativeGLImplementation
 	}

@@ -151,6 +151,31 @@ func inputDriver(im *loader.Image) func() {
 	textFn := exp(glClass + "nativePassText")
 	syncFn := exp(glClass + "syncTextboxTextAndCursorPosition2")
 	returnFn := exp(glClass + "nativeReturnPressedFromOnScreenKeyboard")
+	// Leaving a game: after the engine reports gameDidLeave, Roblox's Java app
+	// (di.i0.t via EngineExitJavaCallback2) tells the engine to tear the game
+	// down with nativeAppBridgeV2LeaveGame (or ...LeaveGameAfterIdle). Without
+	// that call the engine waits for it forever: the app keeps drawing but no
+	// longer reacts to input. Experimental: replaying it (with the app-screen
+	// calls below) did not fix the freeze yet, so it is off unless
+	// RBXRT_LEAVE_NATIVE=leave or =afteridle picks a variant.
+	leaveName := ""
+	switch os.Getenv("RBXRT_LEAVE_NATIVE") {
+	case "leave":
+		leaveName = "nativeAppBridgeV2LeaveGame"
+	case "afteridle":
+		leaveName = "nativeAppBridgeV2LeaveGameAfterIdle"
+	}
+	var leaveFn uintptr
+	if leaveName != "" {
+		leaveFn = exp(glClass + leaveName)
+	}
+	// Then the app's own screen comes back (di.f.z, "ASMA.start", and
+	// di.f.I, "ASMA.updateWindowHandle"): it takes the task scheduler out of
+	// background mode and hands the engine the app surface again. Without
+	// these the engine stays in background mode after a game (~5 frames a
+	// second) and the app never takes input again.
+	bgModeFn := exp(glClass + "setTaskSchedulerBackgroundMode")
+	appSurfaceFn := exp(glClass + "nativeAppBridgeV2UpdateSurfaceAppWithPlatformParams")
 	if moveFn == 0 || buttonFn == 0 || wheelFn == 0 || keyFn == 0 {
 		fmt.Printf("input: mouse and keyboard disabled\n")
 		return nil
@@ -185,10 +210,33 @@ func inputDriver(im *loader.Image) func() {
 	}
 	hostabi.SetFakeMethodFunc(classNativeHelper, "gameActivity_onExperienceStop", left)
 	// Leaving with the in-game menu's Leave button reports only this one.
-	hostabi.SetFakeMethodFunc(classGLJava, "gameDidLeave", left)
+	// The Java app answers it by telling the engine to leave (see leaveFn),
+	// on its main thread: here, the next main-loop step.
+	var pendingLeave atomic.Bool
+	hostabi.SetFakeMethodFunc(classGLJava, "gameDidLeave", func() uintptr {
+		pendingLeave.Store(true)
+		return left()
+	})
 	go replayInput(os.Getenv("RBXRT_INPUT_REPLAY"))
 
 	return func() {
+		if pendingLeave.Swap(false) && leaveFn != 0 {
+			mainLoopAt(leaveName)
+			fmt.Printf("input: game left; calling %s\n", leaveName)
+			hostabi.CallGuestInt3(leaveFn, env, glCls, 0)
+			if os.Getenv("RBXRT_LEAVE_RESUME") != "0" {
+				if bgModeFn != 0 {
+					fmt.Printf("input: app screen back: setTaskSchedulerBackgroundMode(false, ASMA.start)\n")
+					hostabi.CallGuestInt8(bgModeFn, env, glCls, 0, hostabi.NewJavaString("ASMA.start"), 0, 0, 0, 0)
+				}
+				if appSurfaceFn != 0 {
+					fmt.Printf("input: app screen back: nativeAppBridgeV2UpdateSurfaceAppWithPlatformParams\n")
+					hostabi.CallGuestInt8(appSurfaceFn, env, glCls, javaSurface,
+						hostabi.NewFakeObject(classPlatform), 0, 0, 0, 0)
+				}
+			}
+			mainLoopAt("input")
+		}
 		// The app polls whether the engine wants the mouse locked (first
 		// person, shift lock) and captures the pointer while it does.
 		if lockFn != 0 {

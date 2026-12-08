@@ -393,6 +393,8 @@ func openWayland(w, h int) error {
 // waylandPump dispatches whatever events the compositor has sent, without
 // blocking. It runs before every eglSwapBuffers.
 func waylandPump() {
+	wlStatsStart()
+	wlStats.pumps.Add(1)
 	d := &[9]uintptr{wl.display}
 	for int32(callHostC(wl.fnPrepareRead, d)) != 0 {
 		callHostC(wl.fnDispatchPending, d)
@@ -404,7 +406,11 @@ func waylandPump() {
 	}{fd: int32(wl.fd), events: 1} // POLLIN
 	n, _, _ := syscall.RawSyscall(syscall.SYS_POLL, uintptr(unsafe.Pointer(&pfd)), 1, 0)
 	if int(n) > 0 {
-		callHostC(wl.fnReadEvents, d)
+		if int32(callHostC(wl.fnReadEvents, d)) < 0 {
+			wlStats.readFail.Add(1)
+		} else {
+			wlStats.readOK.Add(1)
+		}
 	} else {
 		callHostC(wl.fnCancelRead, d)
 	}
@@ -549,6 +555,7 @@ func wlOnSeatCapabilities(data, seat, caps uintptr) {
 
 //go:noinline
 func wlOnPointerEnter(data, pointer, serial, surface, x, y uintptr) {
+	wlStats.ptrEnter.Add(1)
 	wlLock.enterSerial = uintptr(uint32(serial))
 	if hideCursor() {
 		wlShowCursor(false)
@@ -561,17 +568,20 @@ func wlOnPointerEnter(data, pointer, serial, surface, x, y uintptr) {
 
 //go:noinline
 func wlOnPointerLeave(data, pointer, serial, surface uintptr) {
+	wlStats.ptrLeave.Add(1)
 	x, y := pointerAt()
 	pointerEvent(PointerLeave, 0, x, y)
 }
 
 //go:noinline
 func wlOnPointerMotion(data, pointer, time, x, y uintptr) {
+	wlStats.ptrMotion.Add(1)
 	pointerEvent(PointerMove, 0, wlFixed(x), wlFixed(y))
 }
 
 //go:noinline
 func wlOnPointerButton(data, pointer, serial, time, button, state uintptr) {
+	wlStats.ptrButton.Add(1)
 	x, y := pointerAt()
 	action := PointerUp
 	if uint32(state) == 1 { // WL_POINTER_BUTTON_STATE_PRESSED
@@ -615,13 +625,14 @@ func wlOnKeymap(data, keyboard, format, fd, size uintptr) {
 }
 
 //go:noinline
-func wlOnKeyboardEnter(data, keyboard, serial, surface, keys uintptr) {}
+func wlOnKeyboardEnter(data, keyboard, serial, surface, keys uintptr) { wlStats.kbEnter.Add(1) }
 
 // Keys still held when focus moves elsewhere would otherwise stay down in the
 // engine: release the modifiers (the engine sees their key-up).
 //
 //go:noinline
 func wlOnKeyboardLeave(data, keyboard, serial, surface uintptr) {
+	wlStats.kbLeave.Add(1)
 	stopRepeat(0)
 	for _, k := range []int{29, 42, 54, 56, 97, 100, 125, 126} {
 		input.mu.Lock()
@@ -635,6 +646,7 @@ func wlOnKeyboardLeave(data, keyboard, serial, surface uintptr) {
 
 //go:noinline
 func wlOnKey(data, keyboard, serial, time, key, state uintptr) {
+	wlStats.key.Add(1)
 	down := uint32(state) == 1 // WL_KEYBOARD_KEY_STATE_PRESSED
 	keyEvent(int(uint32(key)), down)
 	if down {
