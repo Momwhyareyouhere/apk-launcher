@@ -163,8 +163,19 @@ const guestErrnoSlot = 32 // int32 at base - 32
 
 var errnoFallback int32
 
+// arm64ErrnoOf is set by the ARM64 mode (arm64emu.go): for a goroutine serving
+// a call from an emulated thread it returns that thread's errno, else nil.
+// Without it every emulated thread shared errnoFallback, and one thread's
+// errno (EAGAIN from a futex wait) leaked into another's failed stat.
+var arm64ErrnoOf func(g uintptr) *int32
+
 func errnoPtr() *int32 {
 	g := getg()
+	if arm64ErrnoOf != nil { // ARM64 mode: the calling emulated thread's own errno
+		if p := arm64ErrnoOf(g); p != nil {
+			return p
+		}
+	}
 	gsMu.Lock()
 	gs := gsMap[g]
 	gsMu.Unlock()

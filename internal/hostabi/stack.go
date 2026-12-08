@@ -356,8 +356,15 @@ func callGuestOnGuestStack8(gs *guestStack, fn, a, b, c, d, e, f, a7, a8 uintptr
 // callGuestOnGuestStack8 (no stack switch).
 func callGuestDirect8(fn, a, b, c, d, e, f, a7, a8 uintptr) uintptr
 
+// guestCall, when set, replaces the native guest call: the ARM64 mode
+// (arm64emu.go, build tag arm64emu) runs the guest function in the emulator.
+var guestCall func(fn uintptr, ints []uintptr, floats []float32) uintptr
+
 // invokeGuest is the single host->guest entry used by all public CallGuest*.
 func invokeGuest(fn, a, b, c uintptr) uintptr {
+	if guestCall != nil {
+		return guestCall(fn, []uintptr{a, b, c}, nil)
+	}
 	g := getg()
 	gs := getGuestStack(g)
 	if debugStack {
@@ -409,6 +416,9 @@ func invokeGuest(fn, a, b, c uintptr) uintptr {
 // guard suppression, depth handling — is identical, so the two must be kept in
 // step.
 func invokeGuest8(fn, a, b, c, d, e, f, g, h uintptr) uintptr {
+	if guestCall != nil {
+		return guestCall(fn, []uintptr{a, b, c, d, e, f, g, h}, nil)
+	}
 	gp := getg()
 	gs := getGuestStack(gp)
 	if gs.depth > 0 {

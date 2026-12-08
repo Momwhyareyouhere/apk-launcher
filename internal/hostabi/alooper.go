@@ -63,7 +63,16 @@ type aLooper struct {
 	mu   sync.Mutex
 	fds  map[int]*looperFd
 	refs int
+
+	idlePolls int // empty pollOnce(0) calls in a row (only its own thread polls)
 }
+
+// After this many empty pollOnce(0) calls in a row, a looper thread is
+// spinning with nothing to do: its next polls wait up to 1 ms instead of 0.
+// An event still ends the wait at once, so nothing gets slower; the spinning
+// stops. (In the ARM64 mode each poll also handed the emulator's global lock
+// around: 70,000 times a second, which cost more than half of the time.)
+const idlePollLimit = 64
 
 var (
 	looperMu  sync.Mutex
@@ -260,7 +269,12 @@ func goALooperPollOnce(timeoutMillis, outFd, outEvents, outData uintptr) int {
 		return aLooperPollError
 	}
 	h := looperHandle(lp)
-	timeout := int(int64(timeoutMillis))
+	// The timeout is a C int: only the lower 32 bits count (an ARM64 caller
+	// passes -1 as 0x00000000ffffffff).
+	timeout := int(int32(timeoutMillis))
+	if timeout == 0 && lp.idlePolls >= idlePollLimit {
+		timeout = 1
+	}
 	if debugLooper {
 		looperPollCount++
 		if looperPollCount <= 10 || looperPollCount%50000 == 1 {
@@ -279,9 +293,13 @@ func goALooperPollOnce(timeoutMillis, outFd, outEvents, outData uintptr) int {
 			return aLooperPollError
 		}
 		if n == 0 {
+			if int32(timeoutMillis) == 0 {
+				lp.idlePolls++
+			}
 			clearPollOut(outFd, outEvents, outData)
 			return aLooperPollTimeout
 		}
+		lp.idlePolls = 0
 
 		woke := false
 		type pending struct {

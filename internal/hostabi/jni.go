@@ -553,9 +553,16 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 // form is the entry's position in its Call<Type>Method / ...V / ...A triple:
 // (id-34)%3 for instance calls, (id-114)%3 for static calls. The two ranges
 // are not aligned the same way modulo 3, so the raw id cannot be used.
+// vaListFirstGP, when set, reads the first integer argument of a va_list in
+// another layout (ARM64's, in the arm64emu mode) than x86-64's.
+var vaListFirstGP func(p uintptr) uintptr
+
 func jniFirstCallArg(form, p uintptr) uintptr {
 	if p == 0 {
 		return 0
+	}
+	if form == 1 && vaListFirstGP != nil {
+		return vaListFirstGP(p)
 	}
 	switch form {
 	case 1: // Call<Type>MethodV

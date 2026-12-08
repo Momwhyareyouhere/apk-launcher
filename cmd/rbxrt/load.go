@@ -753,13 +753,30 @@ func holdForRendering(im *loader.Image, pump func() int) {
 		}
 		os.Exit(3)
 	}()
+	// A pump call that never returns never reaches the "did not return"
+	// message below: this watcher dumps the threads once per hang (20 s).
+	var pumpStart atomic.Int64
+	go func() {
+		dumped := int64(0)
+		for {
+			time.Sleep(5 * time.Second)
+			s := pumpStart.Load()
+			if s != 0 && s != dumped && time.Since(time.Unix(0, s)) > 20*time.Second {
+				dumped = s
+				fmt.Fprintf(os.Stderr, "launch: pump call stuck for 20s; where the threads are:\n")
+				dumpGuestThreads(im, "stuck")
+			}
+		}
+	}()
 	for holdForever || time.Now().Before(deadline) {
 		time.Sleep(16 * time.Millisecond) // ~60 Hz, a frame's worth of pumping
 		if pump != nil {
 			start := time.Now()
+			pumpStart.Store(start.UnixNano())
 			if pump() != 0 {
 				pumps++
 			}
+			pumpStart.Store(0)
 			if d := time.Since(start); d > 500*time.Millisecond {
 				blocked++
 				if !holdForever || os.Getenv("RBXRT_DEBUG_GFX") != "" {
@@ -928,15 +945,30 @@ func mainLoopAt(what string) { mainLoopStep.Store(mainLoopState{what, time.Now()
 // guest frame chain (image offsets), for finding what a stuck engine waits on.
 // The SIGUSR1 dump also says where the Java main loop is and prints every
 // goroutine's Go stack.
+// emulatorThreadDump, set by the ARM64 mode (arm64.go), prints the emulated
+// threads; dumpGuestThreads calls it first.
+var emulatorThreadDump func()
+
 func dumpGuestThreads(im *loader.Image, tag string) {
+	if emulatorThreadDump != nil {
+		fmt.Fprintf(os.Stderr, "%s: emulated threads:\n", tag)
+		emulatorThreadDump()
+	}
 	if st, ok := mainLoopStep.Load().(mainLoopState); ok {
 		fmt.Fprintf(os.Stderr, "%s: java main loop: %s for %v\n", tag, st.what, time.Since(st.since).Round(time.Millisecond))
 	}
-	if tag == "SIGUSR1" {
+	// Guest threads first: this only reads memory. The goroutine dump below
+	// stops the world, which waits forever if a guest thread spins in engine
+	// code (Go cannot preempt it there), so it must come last.
+	defer func() {
+		if tag != "SIGUSR1" {
+			return
+		}
+		fmt.Fprintf(os.Stderr, "%s: goroutines (stops the world; hangs here if a guest thread spins):\n", tag)
 		buf := make([]byte, 1<<20)
 		n := runtime.Stack(buf, true)
 		fmt.Fprintf(os.Stderr, "%s: goroutines:\n%s\n", tag, buf[:n])
-	}
+	}()
 	for _, ts := range hostabi.GuestThreadsSnapshot() {
 		what := im.CallSiteName(ts.RetPC)
 		if what == "" {

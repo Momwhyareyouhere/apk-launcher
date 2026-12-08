@@ -181,10 +181,13 @@ func InitGraphics() error {
 	// Under RBXRT_DEBUG_GFX, count the draw, blit and framebuffer calls the
 	// engine makes - imported or looked up at run time - and report them every
 	// 60 swaps (gfxcount.go).
-	if debugGFX {
-		if eglGetProcAddressHost = hostDlsym(gfx.egl, "eglGetProcAddress"); eglGetProcAddressHost != 0 {
-			hostFuncs["eglGetProcAddress"] = goEglGetProcAddress
-		}
+	// The driver's own eglGetProcAddress is always looked up: the ARM64 mode
+	// needs it for extension functions only the driver knows (such as
+	// glBufferStorageEXT); without it they came back as 0 and the engine
+	// called address 0 (arm64structs.go, arm64GetProc).
+	eglGetProcAddressHost = hostDlsym(gfx.egl, "eglGetProcAddress")
+	if debugGFX && eglGetProcAddressHost != 0 {
+		hostFuncs["eglGetProcAddress"] = goEglGetProcAddress
 	}
 	// GLSL ES compatibility shim; see glsl.go.
 	if glShaderSourceHost = hostDlsym(gfx.gles, "glShaderSource"); glShaderSourceHost != 0 {

@@ -1,5 +1,6 @@
 # Build artifacts
 /rbxrt
+/rbxrt-arm64
 /bin/
 /dist/
 /debugreloc
