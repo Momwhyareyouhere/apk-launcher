@@ -41,7 +41,43 @@ func Verify(path string, trusted []string) (*Verification, error) {
 	return verifyReaderAt(f, fi.Size(), path, trusted)
 }
 
+// Examine checks the APK's signature and whole-file integrity exactly as
+// Verify does, but does not require a trusted certificate: it reports who
+// signed the file, and trusted says whether that is a certificate in the
+// given list. For showing a person what an APK is, never for deciding to run
+// it (that is Verify).
+func Examine(path string, trustedCerts []string) (v *Verification, trusted bool, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	v, err = examineReaderAt(f, fi.Size(), path)
+	if err != nil {
+		return nil, false, err
+	}
+	return v, certTrusted(v.CertSHA256, trustedCerts), nil
+}
+
 func verifyReaderAt(r io.ReaderAt, size int64, path string, trusted []string) (*Verification, error) {
+	v, err := examineReaderAt(r, size, path)
+	if err != nil {
+		return nil, err
+	}
+	if !certTrusted(v.CertSHA256, trusted) {
+		return nil, fmt.Errorf("apk: %s is signed and unmodified, but not with a trusted Roblox certificate (certificate SHA-256 %s)", path, v.CertSHA256)
+	}
+	return v, nil
+}
+
+// examineReaderAt verifies the signing block and every signer's signature over
+// the whole file, and reports the first signer's certificate. It does not
+// look at who that certificate belongs to.
+func examineReaderAt(r io.ReaderAt, size int64, path string) (*Verification, error) {
 	if size < 22 {
 		return nil, fmt.Errorf("apk: %s is too small to be an APK", path)
 	}
@@ -98,9 +134,6 @@ func verifyReaderAt(r io.ReaderAt, size int64, path string, trusted []string) (*
 		if err != nil {
 			lastErr = err
 			continue
-		}
-		if !certTrusted(v.CertSHA256, trusted) {
-			return nil, fmt.Errorf("apk: %s is signed and unmodified, but not with a trusted Roblox certificate (certificate SHA-256 %s)", path, v.CertSHA256)
 		}
 		return v, nil
 	}

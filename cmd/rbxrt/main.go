@@ -67,6 +67,10 @@ func main() {
 	case "help", "-h", "--help":
 		usage()
 	default:
+		if cmd, ok := extraCommands[os.Args[1]]; ok { // commands of optional builds (arm64.go)
+			err = cmd(os.Args[2:])
+			break
+		}
 		usage()
 		os.Exit(2)
 	}
@@ -76,16 +80,21 @@ func main() {
 	}
 }
 
+// extraCommands holds commands that only exist in builds with a build tag,
+// such as "arm64" (go build -tags arm64emu, see arm64.go).
+var extraCommands = map[string]func(args []string) error{}
+
 func usage() {
 	fmt.Fprint(os.Stderr, `usage:
   rbxrt verify <apk>            verify signature + trusted-Roblox-certificate pin
   rbxrt manifest <apk>          print the binary manifest fields
-  rbxrt inspect <apk>           print signing certificate details
+  rbxrt inspect <apk>...        show who signed each APK and whether it is a genuine Roblox APK
   rbxrt engine <lib.so> [import NAME...]   ELF import/export/relocation analysis
   rbxrt load <lib.so> [--init] [--trace] [--jni] [--entry] [--launch] [--gfx]  map + relocate + resolve like bionic, run constructors, call JNI_OnLoad, probe the app entry, or play the GameActivity lifecycle over real X11/EGL/GLES
   rbxrt fetch <instance-dir>    download the latest Roblox APK (verified) into the instance
-  rbxrt run <instance-dir> [--update]
-                                fetch on first run, verify, extract the engine and launch it
+  rbxrt run <instance-dir> [--update | --apk <file.apk>]
+                                fetch on first run (or use your own APK with --apk),
+                                verify, extract the engine and launch it
   rbxrt doctor [instance-dir]   check platform, graphics, network and the instance
   rbxrt help                    this text
 `)

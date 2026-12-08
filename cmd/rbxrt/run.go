@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"rbxrt/internal/apk"
@@ -22,6 +23,12 @@ import (
 // rbxrt fetch fills base.apk; rbxrt run fetches it on first use.
 
 func instanceAPK(dir string) string  { return filepath.Join(dir, "base.apk") }
+
+// The engine inside the APK for each mode
+const (
+	x86Engine   = "lib/x86_64/libroblox.so"
+	arm64Engine = "lib/arm64-v8a/libroblox.so"
+)
 func instanceLib(dir string) string  { return filepath.Join(dir, "lib", "x86_64", "libroblox.so") }
 func instanceData(dir string) string { return filepath.Join(dir, "data") }
 
@@ -63,26 +70,41 @@ func progressPrinter(w io.Writer) func(done, total int64) {
 	}
 }
 
+const runUsage = "usage: rbxrt run <instance-dir> [--update | --apk <file.apk>]"
+
 // cmdRun launches a Roblox instance: it fetches the client on first use,
 // verifies it, extracts the x86_64 engine, and boots it in a window until it
-// is stopped (Ctrl-C).
+// is stopped (Ctrl-C). With --apk it uses an APK file the user already has
+// instead of downloading one.
 //
-//	rbxrt run <instance-dir> [--update]
+//	rbxrt run <instance-dir> [--update | --apk <file.apk>]
 func cmdRun(args []string) error {
-	var dir string
+	var dir, ownAPK string
 	update := false
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch {
 		case a == "--update":
 			update = true
+		case a == "--apk":
+			if i+1 >= len(args) || args[i+1] == "" {
+				return fmt.Errorf("--apk needs a file: %s", runUsage)
+			}
+			i++
+			ownAPK = args[i]
+		case strings.HasPrefix(a, "--apk="):
+			ownAPK = strings.TrimPrefix(a, "--apk=")
 		case dir == "" && a != "" && a[0] != '-':
 			dir = a
 		default:
-			return fmt.Errorf("usage: rbxrt run <instance-dir> [--update]")
+			return fmt.Errorf(runUsage)
 		}
 	}
 	if dir == "" {
-		return fmt.Errorf("usage: rbxrt run <instance-dir> [--update]")
+		return fmt.Errorf(runUsage)
+	}
+	if update && ownAPK != "" {
+		return fmt.Errorf("--update downloads a new APK and --apk uses your own: pick one")
 	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -93,6 +115,11 @@ func cmdRun(args []string) error {
 	}
 
 	apkPath := instanceAPK(dir)
+	if ownAPK != "" {
+		if err := importAPK(ownAPK, apkPath, x86Engine); err != nil {
+			return err
+		}
+	}
 	if _, err := os.Stat(apkPath); os.IsNotExist(err) || update {
 		if !update {
 			fmt.Printf("run: no client in %s yet\n", dir)
@@ -147,6 +174,83 @@ func cmdRun(args []string) error {
 		os.Exit(code)
 	}()
 	return cmdLoad([]string{lib, "--launch"})
+}
+
+// importAPK checks an APK the user supplies and copies it into the instance
+// as base.apk, so later runs use it too. It must pass the same checks as a
+// downloaded one: an intact signature by Roblox's certificate (a modified or
+// re-signed APK is refused) and the engine the mode needs inside (engine:
+// lib/x86_64/libroblox.so for the normal mode, the arm64-v8a one for ARM64).
+func importAPK(src, dst, engine string) error {
+	src, err := filepath.Abs(src)
+	if err != nil {
+		return err
+	}
+	if same, _ := sameFile(src, dst); same {
+		return nil // already the instance's own APK
+	}
+	trusted, err := apk.TrustedCertificates()
+	if err != nil {
+		return err
+	}
+	v, err := apk.Verify(src, trusted)
+	if err != nil {
+		return fmt.Errorf("%s is not an unmodified Roblox APK: %w", src, err)
+	}
+	a, err := apk.OpenArchive(src)
+	if err != nil {
+		return err
+	}
+	hasEngine := a.Has(engine)
+	a.Close()
+	if !hasEngine {
+		if engine == x86Engine {
+			return fmt.Errorf("%s has no %s: rbxrt needs the x86_64 (universal) APK, not an ARM-only one (that one runs with rbxrt-arm64 arm64)", src, engine)
+		}
+		return fmt.Errorf("%s has no %s", src, engine)
+	}
+	fmt.Printf("run: %s verified (signature v%d, Roblox certificate)\n", src, v.Scheme)
+
+	// Copy beside the destination and rename, so an interrupted copy never
+	// leaves a broken base.apk behind.
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".partial"
+	out, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	fmt.Printf("run: using your APK; copied to %s (later runs use it without --apk)\n", dst)
+	return nil
+}
+
+// sameFile reports whether a and b are the same file on disk.
+func sameFile(a, b string) (bool, error) {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false, err
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(ai, bi), nil
 }
 
 // extractEngine writes lib/x86_64/libroblox.so from apkPath to dst, unless dst
