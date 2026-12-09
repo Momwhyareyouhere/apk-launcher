@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unsafe"
 
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
 )
 
 // Screenshots for testing without looking at the window:

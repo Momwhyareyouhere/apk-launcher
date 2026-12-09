@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"time"
 
-	"rbxrt/internal/apk"
-	"rbxrt/internal/fetch"
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/apk"
+	"apk-launcher/internal/fetch"
+	"apk-launcher/internal/hostabi"
 )
 
 // cmdDoctor checks that this machine can run the engine, and optionally an

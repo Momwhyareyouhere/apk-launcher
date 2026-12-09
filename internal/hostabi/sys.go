@@ -1443,7 +1443,6 @@ var tlsKeyNext uint32
 //go:noinline
 func goPthreadSetnameNp(thread, name uintptr) int { return 0 }
 
-
 //go:noinline
 func goPthreadAttrInit(a uintptr) int {
 	// pthread_attr_t is 56 bytes on x86-64 bionic; zero it.

@@ -3,12 +3,13 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 	"unsafe"
 
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
 )
 
 // Android's message loops, played in Go: a Looper is a thread running queued
@@ -454,19 +455,25 @@ func monotonicNanos() int64 {
 // (AndroidJavaProxy); it is kept like a JNIBridge proxy.
 func seedCSharpProxies() {
 	hostabi.SetFakeMethodCallFunc("com/unity3d/player/ReflectionHelper", "newProxyInstance", func(_ uintptr, sig string, a [3]uintptr) uintptr {
+		// (long ptr, Class|Class[]), or since Unity 2023
+		// (UnityPlayer player, long ptr, Class|Class[])
+		ptr, classes := a[0], a[1]
+		if strings.HasPrefix(sig, "(Lcom/unity3d/player/UnityPlayer;") {
+			ptr, classes = a[1], a[2]
+		}
 		var names []string
-		if sig == "(JLjava/lang/Class;)Ljava/lang/Object;" {
-			names = []string{hostabi.ClassName(a[1])}
+		if strings.HasSuffix(sig, "Ljava/lang/Class;)Ljava/lang/Object;") && !strings.Contains(sig, "[Ljava/lang/Class;") {
+			names = []string{hostabi.ClassName(classes)}
 		} else {
-			for _, c := range hostabi.ObjectArrayElements(a[1]) {
+			for _, c := range hostabi.ObjectArrayElements(classes) {
 				names = append(names, hostabi.ClassName(c))
 			}
 		}
 		obj := hostabi.NewFakeObject("com/unity3d/player/ReflectionHelper$Proxy")
 		world.Lock()
-		world.proxies[obj] = proxy{ptr: a[0], interfaces: names, csharp: true}
+		world.proxies[obj] = proxy{ptr: ptr, interfaces: names, csharp: true}
 		world.Unlock()
-		worldLog("C# proxy %#x for %v", a[0], names)
+		worldLog("C# proxy %#x for %v", ptr, names)
 		return obj
 	})
 }

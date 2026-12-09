@@ -194,6 +194,12 @@ func setErrno(e int32) { *errnoPtr() = e }
 // the range [-4095, -1]), the result unchanged otherwise.
 func sysRet(r uintptr) int {
 	if v := int64(r); v < 0 && v > -4096 {
+		if v == -int64(syscall.EINTR) {
+			// a guest signal's kick interrupted the call: run the handler
+			// now, as the kernel does before a call returns EINTR (the guest
+			// retries poll/read/... at once and is rarely caught in its code)
+			deliverSignals()
+		}
 		setErrno(int32(-v))
 		return -1
 	}
@@ -441,6 +447,9 @@ func futexWaitReported(uaddr, op, val uintptr) syscall.Errno {
 	waitWatchdogOnce.Do(func() { go waitWatchdog() })
 	r := rawSysNoEnter6(syscall.SYS_FUTEX, uaddr, op, val, 0, 0, futexBitsetMatchAny)
 	waitBook.Delete(tid)
+	if int64(r) == -int64(syscall.EINTR) {
+		deliverSignals()
+	}
 	if int64(r) < 0 {
 		e := syscall.Errno(-int64(r))
 		setErrno(int32(e))

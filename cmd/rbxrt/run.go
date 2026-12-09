@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
-	"rbxrt/internal/apk"
-	"rbxrt/internal/fetch"
+	"apk-launcher/internal/apk"
+	"apk-launcher/internal/fetch"
 )
 
 // An instance directory holds everything one Roblox installation needs:
@@ -22,13 +22,14 @@ import (
 //
 // rbxrt fetch fills base.apk; rbxrt run fetches it on first use.
 
-func instanceAPK(dir string) string  { return filepath.Join(dir, "base.apk") }
+func instanceAPK(dir string) string { return filepath.Join(dir, "base.apk") }
 
 // The engine inside the APK for each mode
 const (
 	x86Engine   = "lib/x86_64/libroblox.so"
 	arm64Engine = "lib/arm64-v8a/libroblox.so"
 )
+
 func instanceLib(dir string) string  { return filepath.Join(dir, "lib", "x86_64", "libroblox.so") }
 func instanceData(dir string) string { return filepath.Join(dir, "data") }
 

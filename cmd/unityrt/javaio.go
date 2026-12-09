@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
 )
 
 // Java I/O with real behaviour, for what Unity reads through JNI: the APK as a

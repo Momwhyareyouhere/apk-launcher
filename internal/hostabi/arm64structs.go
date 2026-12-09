@@ -14,7 +14,7 @@ import (
 	"runtime"
 	"unsafe"
 
-	"rbxrt/internal/arm64emu"
+	"apk-launcher/internal/arm64emu"
 )
 
 // arm64Overrides replace a host function in the ARM64 mode (arm64Resolve).

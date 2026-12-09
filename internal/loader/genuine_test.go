@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"rbxrt/internal/engine"
+	"apk-launcher/internal/engine"
 )
 
 // genuineLib returns the path to a real libroblox.so to test against, or ""

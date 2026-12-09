@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"rbxrt/internal/engine"
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/engine"
+	"apk-launcher/internal/hostabi"
 	"unsafe"
 )
 

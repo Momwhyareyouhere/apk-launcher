@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"rbxrt/internal/apk"
-	"rbxrt/internal/hostabi"
-	"rbxrt/internal/loader"
+	"apk-launcher/internal/apk"
+	"apk-launcher/internal/hostabi"
+	"apk-launcher/internal/loader"
 )
 
 // The Java class names the engine looks up through JNI, as the APK's dex

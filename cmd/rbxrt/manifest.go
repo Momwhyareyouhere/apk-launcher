@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"rbxrt/internal/apk"
+	"apk-launcher/internal/apk"
 )
 
 func cmdManifest(args []string) error {

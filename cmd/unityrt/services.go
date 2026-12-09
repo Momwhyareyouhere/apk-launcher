@@ -1,7 +1,8 @@
 package main
 
 import (
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
+	"strings"
 )
 
 // Google and store services the game asks about before its menu. None exist
@@ -79,6 +80,64 @@ func seedServices() {
 		return 0
 	})
 	call(bridge+"HelperFragment", "fetchToken", func(uintptr, string, [3]uintptr) uintptr { return pending })
+
+	// ironSource LevelPlay (ads): its start fails, as without the ad network,
+	// so the game goes on without ads.
+	const lp = "com/ironsource/unity/androidbridge/LevelPlayBridge"
+	levelPlay := hostabi.NewFakeObject(lp)
+	call(lp, "getInstance", func(uintptr, string, [3]uintptr) uintptr { return levelPlay })
+	for _, m := range []string{"setAdaptersDebug", "setCCPA", "setCOPPA", "setConsent", "setGDPRConsents", "setMetaData",
+		"setNetworkData", "setPluginData", "setSegment", "setUnityImpressionDataListener"} {
+		call(lp, m, func(uintptr, string, [3]uintptr) uintptr { return 0 })
+	}
+	call(lp, "setDynamicUserId", func(uintptr, string, [3]uintptr) uintptr { return 1 })
+	call(lp, "initialize", func(_ uintptr, _ string, a [3]uintptr) uintptr {
+		listener := a[2]
+		world.main.post(0, func() {
+			invokeProxy(listener, "com/ironsource/unity/androidbridge/IUnityLevelPlayInitListener", "onInitFailed",
+				"(Ljava/lang/String;)V", []uintptr{hostabi.NewJavaString(`{"errorCode":508,"errorMessage":"no ad network on this PC"}`)})
+		})
+		return 0
+	})
+
+	// Google advertising ID: the all-zero ID with ad tracking limited, what a
+	// phone reports when the user opted out of ad personalisation. The game
+	// (and its tutorial) read it and fail on null.
+	const adInfo = "com/google/android/gms/ads/identifier/AdvertisingIdClient$Info"
+	info := hostabi.NewFakeObject(adInfo)
+	hostabi.SetObjectMethodResult(info, "getId", hostabi.NewJavaString("00000000-0000-0000-0000-000000000000"))
+	hostabi.SetObjectMethodResult(info, "isLimitAdTrackingEnabled", 1)
+	call("com/google/android/gms/ads/identifier/AdvertisingIdClient", "getAdvertisingIdInfo",
+		func(uintptr, string, [3]uintptr) uintptr { return info })
+
+	// Unity's mobile-notifications plugin: a manager that schedules nothing
+	const unm = "com/unity/androidnotifications/UnityNotificationManager"
+	manager := hostabi.NewFakeObject(unm)
+	call(unm, "getNotificationManagerImpl", func(uintptr, string, [3]uintptr) uintptr { return manager })
+	for _, k := range []string{"KEY_FIRE_TIME", "KEY_ID", "KEY_INTENT_DATA", "KEY_LARGE_ICON", "KEY_REPEAT_INTERVAL",
+		"KEY_NOTIFICATION", "KEY_SMALL_ICON", "KEY_SHOW_IN_FOREGROUND", "KEY_BIG_PICTURE", "KEY_BIG_LARGE_ICON",
+		"KEY_BIG_CONTENT_TITLE", "KEY_BIG_SUMMARY_TEXT", "KEY_BIG_CONTENT_DESCRIPTION", "KEY_BIG_SHOW_WHEN_COLLAPSED"} {
+		hostabi.SetFakeField(unm, k, hostabi.NewJavaString("com.unity."+strings.ToLower(strings.TrimPrefix(k, "KEY_"))))
+	}
+	call(unm, "areNotificationsEnabled", func(uintptr, string, [3]uintptr) uintptr { return 0 })
+	call(unm, "getNotificationChannels", func(uintptr, string, [3]uintptr) uintptr { return hostabi.NewObjectArray(nil) })
+	call(unm, "getScheduledNotificationIDs", func(uintptr, string, [3]uintptr) uintptr { return hostabi.NewIntArray(nil) })
+	call(unm, "createNotificationBuilder", func(uintptr, string, [3]uintptr) uintptr {
+		return hostabi.NewFakeObject("android/app/Notification$Builder")
+	})
+	call(unm, "scheduleNotification", func(uintptr, string, [3]uintptr) uintptr { return 0 })
+	call(unm, "getNotificationFromIntent", func(uintptr, string, [3]uintptr) uintptr { return 0 })
+
+	// android.app.Notification constants (the game's notification plugin)
+	const notif = "android/app/Notification"
+	for k, v := range map[string]string{
+		"EXTRA_TITLE": "android.title", "EXTRA_TEXT": "android.text", "EXTRA_BIG_TEXT": "android.bigText",
+		"EXTRA_SHOW_CHRONOMETER": "android.showChronometer", "EXTRA_SHOW_WHEN": "android.showWhen",
+	} {
+		hostabi.SetFakeField(notif, k, hostabi.NewJavaString(v))
+	}
+	hostabi.SetFakeField(notif, "FLAG_AUTO_CANCEL", 0x10)
+	hostabi.SetFakeField(notif, "FLAG_GROUP_SUMMARY", 0x200)
 
 	// KeyEvent key codes the game reads
 	codes := map[string]uintptr{

@@ -58,15 +58,46 @@ func ObjectArrayElements(h uintptr) []uintptr {
 }
 
 // newByteArray creates a byte[] holding a copy of b and returns its handle.
-func newByteArray(b []byte) uintptr {
-	c := make([]byte, len(b), len(b)+1) // +1: never a zero-size allocation
+func newByteArray(b []byte) uintptr { return newPrimArray(b, 1) }
+
+// Primitive arrays keep their bytes; arrElem records the element size of the
+// ones that are not byte/boolean arrays (2 char/short, 4 int/float, 8
+// long/double), so lengths count elements.
+var arrElem = map[uintptr]int{} // guarded by jniArrays
+
+// primSizes: element sizes of boolean, byte, char, short, int, long, float, double
+var primSizes = [8]int{1, 1, 2, 2, 4, 8, 4, 8}
+
+func newPrimArray(b []byte, size int) uintptr {
+	c := make([]byte, len(b), len(b)+8) // spare room: never a zero-size allocation
 	copy(c, b)
 	jniArrays.Lock()
 	defer jniArrays.Unlock()
 	h := jniArrays.next
 	jniArrays.next += 16
 	jniArrays.m[h] = c
+	if size > 1 {
+		arrElem[h] = size
+	}
 	return h
+}
+
+func elemSize(h uintptr) int {
+	jniArrays.Lock()
+	defer jniArrays.Unlock()
+	if n, ok := arrElem[h]; ok {
+		return n
+	}
+	return 1
+}
+
+// NewIntArray makes a Java int[] with these values.
+func NewIntArray(v []int32) uintptr {
+	b := make([]byte, 4*len(v))
+	for i, x := range v {
+		*(*int32)(unsafe.Pointer(&b[4*i])) = x
+	}
+	return newPrimArray(b, 4)
 }
 
 func byteArray(h uintptr) ([]byte, bool) {
@@ -104,7 +135,7 @@ func jniArrayFn(id, a1, a2, a3, a4 uintptr) uintptr {
 	switch id {
 	case jniArrGetLength:
 		if b, ok := byteArray(a1); ok {
-			return uintptr(len(b))
+			return uintptr(len(b) / elemSize(a1))
 		}
 		jniArrays.Lock()
 		o, ok := jniArrays.objs[a1]
@@ -127,11 +158,12 @@ func jniArrayFn(id, a1, a2, a3, a4 uintptr) uintptr {
 			return o[i]
 		}
 		o[i] = a3
-	case jniArrNewByte:
+	case 175, jniArrNewByte, 177, 178, 179, 180, 181, 182: // New<Prim>Array(length)
 		if int32(a1) >= 0 {
-			return newByteArray(make([]byte, int32(a1)))
+			size := primSizes[id-175]
+			return newPrimArray(make([]byte, int(int32(a1))*size), size)
 		}
-	case jniArrGetByteElements:
+	case 183, jniArrGetByteElements, 185, 186, 187, 188, 189, 190:
 		if b, ok := byteArray(a1); ok {
 			if a2 != 0 {
 				st8(a2, 0) // isCopy = JNI_FALSE
@@ -141,16 +173,18 @@ func jniArrayFn(id, a1, a2, a3, a4 uintptr) uintptr {
 			}
 			return uintptr(unsafe.Pointer(&b[0]))
 		}
-	case jniArrReleaseByteElements:
+	case 191, jniArrReleaseByteElements, 193, 194, 195, 196, 197, 198:
 		return 0
-	case jniArrGetByteRegion, jniArrSetByteRegion: // (array, start, len, buf)
+	case 199, jniArrGetByteRegion, 201, 202, 203, 204, 205, 206,
+		207, jniArrSetByteRegion, 209, 210, 211, 212, 213, 214: // (array, start, len, buf)
 		b, ok := byteArray(a1)
-		start, n := int(int32(a2)), int(int32(a3))
+		size := elemSize(a1)
+		start, n := int(int32(a2))*size, int(int32(a3))*size
 		if !ok || start < 0 || n < 0 || start+n > len(b) || n == 0 {
 			return 0
 		}
 		buf := unsafe.Slice((*byte)(unsafe.Pointer(a4)), n)
-		if id == jniArrGetByteRegion {
+		if id <= 206 {
 			copy(buf, b[start:start+n])
 		} else {
 			copy(b[start:start+n], buf)

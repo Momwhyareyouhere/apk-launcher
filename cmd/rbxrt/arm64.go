@@ -21,9 +21,9 @@ import (
 	"strings"
 	"time"
 
-	"rbxrt/internal/apk"
-	"rbxrt/internal/hostabi"
-	"rbxrt/internal/loader"
+	"apk-launcher/internal/apk"
+	"apk-launcher/internal/hostabi"
+	"apk-launcher/internal/loader"
 )
 
 func init() {

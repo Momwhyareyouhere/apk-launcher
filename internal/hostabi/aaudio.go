@@ -58,6 +58,7 @@ const (
 
 type aaudioBuilder struct {
 	direction, format, capacity int32
+	rate, channels              int32 // 0: unspecified, the host's default
 	dataCB, dataUser            uintptr
 	errorCB, errorUser          uintptr
 }
@@ -130,6 +131,15 @@ func init() {
 	reg("AAudioStream_setBufferSizeInFrames", goAAudioStreamSetBufferSize)
 	reg("AAudioStream_getXRunCount", goAAudioStreamGetXRunCount)
 	reg("AAudioStream_read", goAAudioStreamRead)
+	reg("AAudioStreamBuilder_setSampleRate", goAAudioBuilderSetSampleRate)
+	reg("AAudioStreamBuilder_setChannelCount", goAAudioBuilderSetChannelCount)
+	reg("AAudioStreamBuilder_setDeviceId", goAAudioBuilderIgnore)
+	reg("AAudioStreamBuilder_setSessionId", goAAudioBuilderIgnore)
+	reg("AAudioStreamBuilder_setSharingMode", goAAudioBuilderIgnore)
+	reg("AAudioStreamBuilder_setFramesPerDataCallback", goAAudioBuilderIgnore)
+	reg("AAudioStream_getDeviceId", goAAudioStreamZero) // AAUDIO_UNSPECIFIED
+	reg("AAudioStream_getSessionId", goAAudioStreamNoSession)
+	reg("AAudioStream_isMMapUsed", goAAudioStreamZero)
 }
 
 func audioLog(format string, a ...any) {
@@ -187,6 +197,26 @@ func goAAudioBuilderSetCapacity(h, v uintptr) {
 func goAAudioBuilderIgnore(h, v uintptr) {}
 
 //go:noinline
+func goAAudioBuilderSetSampleRate(h, v uintptr) {
+	if b := aaudioBuilderOf(h); b != nil {
+		b.rate = int32(v)
+	}
+}
+
+//go:noinline
+func goAAudioBuilderSetChannelCount(h, v uintptr) {
+	if b := aaudioBuilderOf(h); b != nil {
+		b.channels = int32(v)
+	}
+}
+
+//go:noinline
+func goAAudioStreamZero(h uintptr) int { return 0 }
+
+//go:noinline
+func goAAudioStreamNoSession(h uintptr) int { return -1 } // AAUDIO_SESSION_ID_NONE
+
+//go:noinline
 func goAAudioBuilderSetDataCallback(h, cb, user uintptr) {
 	if b := aaudioBuilderOf(h); b != nil {
 		b.dataCB, b.dataUser = cb, user
@@ -225,7 +255,15 @@ func goAAudioBuilderOpenStream(h, out uintptr) int {
 		burst: aaudioBurstFrames, bufSize: 2 * aaudioBurstFrames, capacity: 8 * aaudioBurstFrames,
 		dataCB: b.dataCB, dataUser: b.dataUser, errorCB: b.errorCB, errorUser: b.errorUser,
 	}
-	audioLog("open: builder format %d capacity %d", b.format, b.capacity)
+	audioLog("open: builder format %d rate %d channels %d capacity %d", b.format, b.rate, b.channels, b.capacity)
+	if b.rate >= 8000 && b.rate <= 192000 {
+		s.rate = b.rate
+		s.burst = b.rate / 100 // 10 ms
+		s.bufSize, s.capacity = 2*s.burst, 8*s.burst
+	}
+	if b.channels >= 1 && b.channels <= 8 {
+		s.channels = b.channels
+	}
 	if b.capacity > s.capacity {
 		s.capacity = b.capacity
 	}

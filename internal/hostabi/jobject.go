@@ -344,8 +344,45 @@ func jniCallInstance(_ uintptr, obj, mid, arg uintptr, args [3]uintptr) uintptr 
 		jniTraceCall("method", cls, m.name, v)
 		return v
 	}
+	// Builders (Notification.Builder, AlertDialog.Builder, the SDKs' own):
+	// a method that returns its own class returns the object, so chained
+	// calls keep working.
+	if obj != 0 && (strings.HasSuffix(m.sig, ")L"+m.class+";") || (cls != "" && strings.HasSuffix(m.sig, ")L"+cls+";"))) {
+		jniTraceCall("method", cls, m.name, obj)
+		return obj
+	}
+	if v, ok := androidPlaceholder(obj, m); ok {
+		return v
+	}
 	jniReport("method call", jniMember{cls, m.name, m.sig})
 	return 0
+}
+
+// androidPlaceholder: an Android framework method (android.*) that returns
+// an object never returns null on a phone. Without a fake for it, the caller
+// gets an empty object of the declared type, the same one for every call on
+// that object, so a chain like builder.getExtras().putString(...) works
+// instead of failing on null.
+var placeholders = map[objectMethod]uintptr{} // guarded by jniObjMu
+
+func androidPlaceholder(obj uintptr, m jniMember) (uintptr, bool) {
+	i := strings.LastIndexByte(m.sig, ')')
+	if i < 0 || !strings.HasPrefix(m.sig[i+1:], "Landroid/") || !strings.HasSuffix(m.sig, ";") {
+		return 0, false
+	}
+	ret := m.sig[i+2 : len(m.sig)-1]
+	key := objectMethod{obj, m.name}
+	jniObjMu.Lock()
+	v, ok := placeholders[key]
+	jniObjMu.Unlock()
+	if !ok {
+		v = NewFakeObject(ret)
+		jniObjMu.Lock()
+		placeholders[key] = v
+		jniObjMu.Unlock()
+		fmt.Fprintf(os.Stderr, "rbxrt: JNI: %s.%s%s: an empty %s stands in\n", m.class, m.name, m.sig, ret)
+	}
+	return v, true
 }
 
 // jniCallStatic handles CallStatic<Type>Method: the class is the first

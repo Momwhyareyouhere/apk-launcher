@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"rbxrt/internal/engine"
-	"rbxrt/internal/hostabi"
-	"rbxrt/internal/loader"
+	"apk-launcher/internal/engine"
+	"apk-launcher/internal/hostabi"
+	"apk-launcher/internal/loader"
 )
 
 // cmdLoad loads an ELF shared object into this process like the bionic linker

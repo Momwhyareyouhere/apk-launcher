@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
 )
 
 // buildProfile describes the engine build being run. Roblox builds are

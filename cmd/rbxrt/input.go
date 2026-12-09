@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"rbxrt/internal/hostabi"
-	"rbxrt/internal/loader"
+	"apk-launcher/internal/hostabi"
+	"apk-launcher/internal/loader"
 )
 
 // Input delivery: the runtime plays the part of Roblox's Java input layer.

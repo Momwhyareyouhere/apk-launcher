@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
 )
 
 // Staying signed in across restarts.

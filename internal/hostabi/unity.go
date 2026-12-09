@@ -2,6 +2,7 @@ package hostabi
 
 import (
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -17,6 +18,7 @@ import (
 // hostPureLibc: bionic functions whose glibc versions behave the same for a
 // guest (same arguments and structs on x86-64, no errno the guest relies on).
 var hostPureLibc = []string{
+	"nextafter", "strcasestr", "fmaf", "sqrtf",
 	"malloc", "free", "calloc", "realloc", "memalign", "posix_memalign", "aligned_alloc",
 	"malloc_usable_size", "valloc", "pvalloc", "strdup", "strndup",
 	"wmemcpy", "wmemset", "wmemmove", "strcoll", "strxfrm", "wcscoll", "wcsxfrm",
@@ -91,6 +93,10 @@ func init() {
 		"sigdelset":         goSigdelset,
 		"sigsuspend":        goSigsuspend,
 		"pthread_kill":      goPthreadKill,
+		"process_vm_readv":  goProcessVMReadv,
+		"symlink":           goSymlink,
+		"setbuf":            goSetbuf,
+		"__assert2":         goAssert2,
 		"sigprocmask":       goSigprocmask,
 		"sem_timedwait":     goSemTimedwait,
 		"sem_getvalue":      goSemGetvalue,
@@ -248,7 +254,6 @@ func goSigdelset(set, sig uintptr) int {
 // call would, with the mask the guest gave.
 //
 
-
 // sem_trywait / sem_getvalue / sem_timedwait on the runtime's own sem_t
 // layout (count at 0, sleeping waiters at 4; see goSemWait).
 //
@@ -365,3 +370,39 @@ func goReturnMinusOne2(a, b uintptr) int { return -1 }
 
 //go:noinline
 func goReturnMinusOne3(a, b, c uintptr) int { return -1 }
+
+// process_vm_readv(pid, local, n, remote, m, flags): the kernel call itself
+// (Unity reads its own memory with it, to probe addresses safely).
+//
+//go:noinline
+func goProcessVMReadv(pid, local, n, remote, m, flags uintptr) int {
+	r := rawSysNoEnter6(310, pid, local, n, remote, m, flags)
+	if int64(r) < 0 {
+		setErrno(int32(-int64(r)))
+		return -1
+	}
+	return int(r)
+}
+
+//go:noinline
+func goSymlink(target, link uintptr) int {
+	r := rawSysNoEnter(88, target, link, 0)
+	if int64(r) < 0 {
+		setErrno(int32(-int64(r)))
+		return -1
+	}
+	return 0
+}
+
+// setbuf(stream, buf): buffering is the runtime's own business; nothing to do.
+//
+//go:noinline
+func goSetbuf(stream, buf uintptr) {}
+
+// __assert2(file, line, function, message): bionic's assert failure.
+//
+//go:noinline
+func goAssert2(file, line, function, msg uintptr) {
+	writeLog("unityrt", "assertion failed: "+goStringOf(msg)+" in "+goStringOf(function)+" at "+goStringOf(file)+":"+strconv.Itoa(int(int32(line))))
+	goAbort()
+}

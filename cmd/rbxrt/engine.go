@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"rbxrt/internal/engine"
+	"apk-launcher/internal/engine"
 )
 
 func cmdEngine(args []string) error {

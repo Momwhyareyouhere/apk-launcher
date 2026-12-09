@@ -3,7 +3,7 @@ package loader
 import (
 	"testing"
 
-	"rbxrt/internal/engine"
+	"apk-launcher/internal/engine"
 )
 
 // TestCallSiteName pins the decoding the guest-thread sampler relies on: at

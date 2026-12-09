@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
 )
 
 // HTTPS: Unity checks server certificates against the phone's trusted

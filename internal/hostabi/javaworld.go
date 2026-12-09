@@ -1,5 +1,7 @@
 package hostabi
 
+import "strings"
+
 // Java objects with identity and behaviour for runners that play the Java
 // side themselves (cmd/unityrt): object arrays, boxed primitives, and
 // java.lang.reflect.Method objects that JNI's FromReflectedMethod and
@@ -102,6 +104,13 @@ func NewField(class, name, sig string) uintptr {
 	reflectedFields[obj] = reflectedMethod{class, name, sig}
 	jniObjMu.Unlock()
 	SetObjectMethodResult(obj, "getName", NewJavaString(name))
+	SetObjectMethodResult(obj, "getDeclaringClass", jniFindClassHandle(class))
+	if strings.HasPrefix(sig, "L") && strings.HasSuffix(sig, ";") {
+		SetObjectMethodResult(obj, "getType", jniFindClassHandle(sig[1:len(sig)-1]))
+	} else if strings.HasPrefix(sig, "[") {
+		SetObjectMethodResult(obj, "getType", jniFindClassHandle(sig))
+	}
+	SetObjectMethodResult(obj, "getModifiers", 1) // public
 	return obj
 }
 

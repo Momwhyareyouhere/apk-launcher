@@ -3,9 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
 )
 
 // The Java side's answers to Unity's questions about the "phone": where the
@@ -126,6 +127,15 @@ func seedReflection() {
 			return hostabi.NewJavaString(sig)
 		}
 		return 0
+	})
+
+	// Class.forName(name[, initialize, loader]): every class "exists"
+	call("java/lang/Class", "forName", func(_ uintptr, _ string, a [3]uintptr) uintptr {
+		name, ok := hostabi.JavaStringValue(a[0])
+		if !ok || name == "" {
+			return 0
+		}
+		return hostabi.FindClassHandle(strings.ReplaceAll(name, ".", "/"))
 	})
 
 	// Settings.Secure.getString(resolver, "android_id"): a fixed made-up id

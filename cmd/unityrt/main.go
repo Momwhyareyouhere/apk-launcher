@@ -22,10 +22,10 @@ import (
 	"syscall"
 	"time"
 
-	"rbxrt/internal/apk"
-	"rbxrt/internal/engine"
-	"rbxrt/internal/hostabi"
-	"rbxrt/internal/loader"
+	"apk-launcher/internal/apk"
+	"apk-launcher/internal/engine"
+	"apk-launcher/internal/hostabi"
+	"apk-launcher/internal/loader"
 )
 
 const usage = `usage: unityrt boot|run <game.apk> [--dir <folder>] [--seconds N]
@@ -82,10 +82,23 @@ func run(args []string) error {
 	if dir == "" {
 		home, _ := os.UserHomeDir()
 		name := strings.TrimSuffix(filepath.Base(apkPath), filepath.Ext(apkPath))
+		if i := strings.IndexByte(name, '_'); i > 0 && isBundle(apkPath) {
+			name = name[:i] // com.nekki.vector_2.10.2-..._apkmirror.com -> com.nekki.vector
+		}
 		dir = filepath.Join(home, "unityrt-instance", name)
 	}
 	libDir := filepath.Join(dir, "lib")
-	if err := extractLibs(apkPath, libDir); err != nil {
+	sources := []string{apkPath}
+	if isBundle(apkPath) {
+		// an app bundle (.apkm, .apks, .xapk): base.apk holds the game,
+		// split_config.*.apk the per-processor libraries
+		apks, err := unpackBundle(apkPath, filepath.Join(dir, "apks"))
+		if err != nil {
+			return err
+		}
+		apkPath, sources = apks[0], apks
+	}
+	if err := extractLibs(sources, libDir); err != nil {
 		return err
 	}
 	if mode == "run" {
@@ -105,6 +118,7 @@ func run(args []string) error {
 		seedLocale()
 		seedCSharpProxies()
 		seedInput()
+		seedInputDevices()
 		seedTLS()
 		seedServices()
 		// il2cpp's Boehm GC pauses every thread with a signal (30) before it
@@ -126,19 +140,39 @@ func run(args []string) error {
 
 // extractLibs copies the APK's lib/x86_64/*.so into libDir, skipping files
 // that are already there and newer than the APK.
-func extractLibs(apkPath, libDir string) error {
-	apkInfo, err := os.Stat(apkPath)
-	if err != nil {
-		return err
-	}
-	z, err := zip.OpenReader(apkPath)
-	if err != nil {
-		return fmt.Errorf("%s: %w", apkPath, err)
-	}
-	defer z.Close()
+func extractLibs(apkPaths []string, libDir string) error {
 	if err := os.MkdirAll(libDir, 0o755); err != nil {
 		return err
 	}
+	found := false
+	for _, apkPath := range apkPaths {
+		ok, err := extractLibsFrom(apkPath, libDir)
+		if err != nil {
+			return err
+		}
+		found = found || ok
+	}
+	apkPath := apkPaths[0]
+	if !found {
+		return fmt.Errorf("%s has no x86_64 libraries (lib/x86_64): unityrt runs those natively", apkPath)
+	}
+	if _, err := os.Stat(filepath.Join(libDir, "libunity.so")); err != nil {
+		return fmt.Errorf("%s has no lib/x86_64/libunity.so: not a Unity game", apkPath)
+	}
+	return nil
+}
+
+// extractLibsFrom copies one APK's lib/x86_64/*.so into libDir.
+func extractLibsFrom(apkPath, libDir string) (bool, error) {
+	apkInfo, err := os.Stat(apkPath)
+	if err != nil {
+		return false, err
+	}
+	z, err := zip.OpenReader(apkPath)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", apkPath, err)
+	}
+	defer z.Close()
 	found := false
 	for _, f := range z.File {
 		if !strings.HasPrefix(f.Name, "lib/x86_64/") || !strings.HasSuffix(f.Name, ".so") {
@@ -150,16 +184,68 @@ func extractLibs(apkPath, libDir string) error {
 			continue
 		}
 		if err := extractOne(f, out); err != nil {
-			return err
+			return false, err
 		}
 	}
-	if !found {
-		return fmt.Errorf("%s has no x86_64 libraries (lib/x86_64): unityrt runs those natively", apkPath)
+	return found, nil
+}
+
+// isBundle reports whether path is an app bundle: a zip holding base.apk.
+func isBundle(path string) bool {
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		return false
 	}
-	if _, err := os.Stat(filepath.Join(libDir, "libunity.so")); err != nil {
-		return fmt.Errorf("%s has no lib/x86_64/libunity.so: not a Unity game", apkPath)
+	defer z.Close()
+	for _, f := range z.File {
+		if f.Name == "base.apk" {
+			return true
+		}
 	}
-	return nil
+	return false
+}
+
+// unpackBundle copies base.apk and the splits this PC can use (x86_64 and
+// language/density configs; not the ARM ones) out of a bundle into dir.
+// The first path returned is base.apk.
+func unpackBundle(bundle, dir string) ([]string, error) {
+	info, err := os.Stat(bundle)
+	if err != nil {
+		return nil, err
+	}
+	z, err := zip.OpenReader(bundle)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", bundle, err)
+	}
+	defer z.Close()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	var base string
+	var splits []string
+	for _, f := range z.File {
+		name := filepath.Base(f.Name)
+		if f.Name != name || !strings.HasSuffix(name, ".apk") ||
+			strings.Contains(name, "arm") || strings.Contains(name, "x86.") {
+			continue
+		}
+		out := filepath.Join(dir, name)
+		if st, err := os.Stat(out); err != nil || !st.ModTime().After(info.ModTime()) || st.Size() != int64(f.UncompressedSize64) {
+			fmt.Printf("unpacking %s\n", name)
+			if err := extractOne(f, out); err != nil {
+				return nil, err
+			}
+		}
+		if name == "base.apk" {
+			base = out
+		} else {
+			splits = append(splits, out)
+		}
+	}
+	if base == "" {
+		return nil, fmt.Errorf("%s has no base.apk", bundle)
+	}
+	return append([]string{base}, splits...), nil
 }
 
 // apkPackage is the APK's package name: the folder the games keeps under
@@ -280,6 +366,10 @@ func playUnity(seconds int) error {
 	native := func(name string) (uintptr, error) {
 		fn, ok := hostabi.NativeMethod(unityPlayer, name)
 		if !ok {
+			// Unity 2023+: the per-frame natives moved to a subclass
+			fn, ok = hostabi.NativeMethod(unityPlayer+"ForActivityOrService", name)
+		}
+		if !ok {
 			return 0, fmt.Errorf("Unity registered no %s.%s", unityPlayer, name)
 		}
 		return fn, nil
@@ -317,7 +407,13 @@ func playUnity(seconds int) error {
 	if err != nil {
 		return err
 	}
-	injectEvent := func(event uintptr) { hostabi.CallGuestInt3(inject, env, player, event) }
+	// nativeInjectEvent(event[, displayId]): newer Unity takes the display (0)
+	injectEvent := func(event uintptr) {
+		r := hostabi.CallGuestInt8(inject, env, player, event, 0, 0, 0, 0, 0)
+		if traceInput {
+			fmt.Fprintf(os.Stderr, "unityrt: input: nativeInjectEvent(%#x) -> %d\n", event, r&0xff)
+		}
+	}
 	taps := parseTaps(os.Getenv("UNITYRT_TAP"))
 	start := time.Now()
 	frames := 0

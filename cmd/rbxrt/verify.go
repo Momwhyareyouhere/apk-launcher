@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"rbxrt/internal/apk"
+	"apk-launcher/internal/apk"
 )
 
 func cmdVerify(args []string) error {

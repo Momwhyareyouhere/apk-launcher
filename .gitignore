@@ -1,5 +1,6 @@
 # Build artifacts
 /rbxrt
+/unityrt
 /rbxrt-arm64
 /bin/
 /dist/
@@ -7,8 +8,6 @@
 
 # Scratch data
 /test-instance/
-
 # Editor/OS
 *.swp
 .DS_Store
-/unityrt

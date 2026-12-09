@@ -39,7 +39,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"rbxrt/internal/arm64emu"
+	"apk-launcher/internal/arm64emu"
 )
 
 const (

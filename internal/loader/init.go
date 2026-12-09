@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
 )
 
 // RunInit invokes the DSO's constructors in order: DT_INIT first, then each

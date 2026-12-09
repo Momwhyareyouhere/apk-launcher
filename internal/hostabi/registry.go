@@ -308,12 +308,11 @@ var hostFuncs = map[string]any{
 	"mktime": goMktime, "difftime": goDifftime,
 	"tzset": goTzset, "clock": goClock,
 	"strftime": goStrftime, "strftime_l": goStrftimeL,
-	"getaddrinfo": goGetaddrinfo,
+	"getaddrinfo":  goGetaddrinfo,
 	"freeaddrinfo": goFreeaddrinfo,
 	"gai_strerror": goGaiStrerror,
-	"inet_ntop": goInetNtop,
+	"inet_ntop":    goInetNtop,
 }
-
 
 func init() {
 	// __strcpy_chk is a real bionic function; fix the placeholder alias.

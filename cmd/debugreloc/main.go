@@ -5,7 +5,7 @@ import (
 	"os"
 	"strconv"
 
-	"rbxrt/internal/engine"
+	"apk-launcher/internal/engine"
 )
 
 // debugreloc prints the dynamic symbols referenced by relocations at the given

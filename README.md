@@ -1,13 +1,42 @@
-# rbxrt
+# apk-launcher
 
-Run the Android version of Roblox natively on Linux. No Wine, no Android
-emulator, no virtual machine. Open source and written in Go.
+Run Android apps and games natively on Linux: no Wine, no Android emulator, no
+virtual machine. Open source and written in Go.
+
+apk-launcher loads an app's native libraries straight onto your PC's processor
+and plays the Android and Java side itself, with just the parts each kind of app
+needs. It has a runner for each kind of app:
+
+| Runner | Runs | Status |
+|---|---|---|
+| `rbxrt` | the Android version of Roblox | the app, sign-in and games work |
+| `unityrt` | Unity games (il2cpp, x86_64) | Vector boots, levels run with sound; its menu still has problems |
+
+It does not run every APK. An app needs x86_64 native code (or arm64 code
+through [arm64emu](https://github.com/Momwhyareyouhere/arm64emu), still too slow
+for games), and every SDK an app bundles (ads, logins, stores) needs answers
+from the runner. Apps that are only Java run in the sibling project
+[dexvm](https://github.com/Momwhyareyouhere/dexvm).
+
+## Unity games (unityrt)
+
+```
+go build -o unityrt ./cmd/unityrt
+./unityrt run ~/Downloads/game.apk          # an APK, or an .apkm/.apks bundle
+```
+
+The game's files are unpacked into `~/unityrt-instance/<package>`. The mouse is
+your finger (drag to swipe), and Escape is the Back button. Unity games ask the
+Java side for a lot; when one stops early, the log names the Java class or
+method it was missing.
+
+## Roblox (rbxrt)
 
 > **Warning:** Roblox does not allow third-party clients. Using rbxrt may break
 > Roblox's Terms of Service and can get your account banned. Only use it with an
 > account you are willing to lose.
 
-## What works
+### What works
 
 - The Roblox app: home page, friends, menus, search
 - Signing in with Quick Sign-in, and staying signed in
@@ -24,7 +53,7 @@ Not yet:
 - Text you type only shows up after you click out of the text box
 - Voice chat and camera
 
-## Requirements
+### Requirements
 
 - Linux on x86_64 (64-bit Intel/AMD)
 - A Wayland or X11 desktop
@@ -33,7 +62,7 @@ Not yet:
 - About 500 MB of free disk space per instance
 - For sound: PipeWire or PulseAudio
 
-## Getting started
+### Getting started
 
 ```sh
 go build -o rbxrt ./cmd/rbxrt
@@ -104,7 +133,7 @@ Your login is saved in `~/rbxrt-instance/data/session.json`. That file is
 private to your user, but anyone who gets it can use your account: don't share
 it or upload it. Signing out in Roblox, or deleting the file, removes it.
 
-## Settings
+### Settings
 
 Settings are environment variables, for example
 `RBXRT_WINDOW_WIDTH=1600 ./rbxrt run ~/rbxrt-instance`.
@@ -116,7 +145,7 @@ Settings are environment variables, for example
 | `RBXRT_GFX_BACKEND=mesa` | Try a different graphics driver (if you see glitches) |
 | `RBXRT_NO_SESSION=1` | Don't save or restore your login |
 
-## Folders
+### Folders
 
 An *instance* is one Roblox installation. You can have several.
 
@@ -129,7 +158,7 @@ An *instance* is one Roblox installation. You can have several.
   data/appData/logs/        Roblox's own log files
 ```
 
-## Troubleshooting
+### Troubleshooting
 
 - **Nothing shows up / graphics errors:** run `./rbxrt doctor` and check the
   lines marked `FAIL`.
@@ -138,7 +167,7 @@ An *instance* is one Roblox installation. You can have several.
 - **Something else:** Roblox's log is in `~/rbxrt-instance/data/appData/logs/`.
   More debug switches are listed in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Security
+### Security
 
 rbxrt only runs a Roblox app whose signature proves it comes from Roblox, and
 checks it before every start. No Roblox code is included in this repository.
@@ -154,12 +183,16 @@ checks it before every start. No Roblox code is included in this repository.
 - [x] Game audio
 - [ ] ARM64 engine through arm64emu (boots and draws; far too slow to play)
 - [ ] Launcher, multiple instances, Flatpak/AppImage packages
+- [x] Unity games: engine, il2cpp game code, graphics, touch, sound
+- [x] Vector: sign-in to Nekki's server, levels run
+- [ ] Vector: the lobby's Play button (two screens drawn at once)
+- [ ] Unity video playback (MediaCodec)
 
 Progress notes are in [milestone.md](milestone.md); how it all works is in
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## License
 
-rbxrt is free software under the [GNU General Public License v3.0](LICENSE).
+apk-launcher is free software under the [GNU General Public License v3.0](LICENSE).
 Roblox and the Roblox app are property of Roblox Corporation and are not part
 of this project.

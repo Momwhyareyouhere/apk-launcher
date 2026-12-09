@@ -1,7 +1,8 @@
-# rbxrt internals
+# apk-launcher internals
 
-How rbxrt runs Roblox's Android engine on Linux, and the switches for
-debugging it. For using rbxrt, see the [README](../README.md); for the history
+How apk-launcher's runners work: `rbxrt` runs Roblox's Android engine on Linux,
+and `unityrt` (cmd/unityrt) runs Unity games on the same loader, libc and JNI.
+Below are the switches for debugging them. For using them, see the [README](../README.md); for the history
 of how each piece was reached, see [milestone.md](../milestone.md).
 
 ## The idea

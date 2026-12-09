@@ -24,7 +24,7 @@ var jniFloatStub = []byte{
 // GetIntField (100) must return the stored int and GetFloatField (102) the
 // stored float in XMM0. Both used to read 0, which laid the UI out at zero size.
 func TestJNIFieldGettersByType(t *testing.T) {
-	const class = "rbxrt/test/Params"
+	const class = "apk-launcher/test/Params"
 	obj := NewFakeObject(class)
 	SetFakeField(class, "count", 7)
 	SetFakeField(class, "flag", 1)

@@ -41,6 +41,13 @@ var stackGuard = rand.Uint64()
 // MediaFormat string constants exported by libmediandk.
 var (
 	mediaBitRate      = cstringConst("bitrate")
+	mediaColorRange   = cstringConst("color-range")
+	mediaColorStd     = cstringConst("color-standard")
+	mediaDuration     = cstringConst("durationUs")
+	mediaEncDelay     = cstringConst("encoder-delay")
+	mediaLanguage     = cstringConst("language")
+	mediaRotation     = cstringConst("rotation-degrees")
+	mediaSliceHeight  = cstringConst("slice-height")
 	mediaChannelCount = cstringConst("channel-count")
 	mediaColorFormat  = cstringConst("color-format")
 	mediaFrameRate    = cstringConst("frame-rate")
@@ -89,6 +96,13 @@ func DataSymbols() map[string]uintptr {
 		"in6addr_loopback":  uintptr(unsafe.Pointer(&in6addrLoopback[0])),
 
 		"AMEDIAFORMAT_KEY_BIT_RATE":         uintptr(unsafe.Pointer(&mediaBitRate)),
+		"AMEDIAFORMAT_KEY_COLOR_RANGE":      uintptr(unsafe.Pointer(&mediaColorRange)),
+		"AMEDIAFORMAT_KEY_COLOR_STANDARD":   uintptr(unsafe.Pointer(&mediaColorStd)),
+		"AMEDIAFORMAT_KEY_DURATION":         uintptr(unsafe.Pointer(&mediaDuration)),
+		"AMEDIAFORMAT_KEY_ENCODER_DELAY":    uintptr(unsafe.Pointer(&mediaEncDelay)),
+		"AMEDIAFORMAT_KEY_LANGUAGE":         uintptr(unsafe.Pointer(&mediaLanguage)),
+		"AMEDIAFORMAT_KEY_ROTATION":         uintptr(unsafe.Pointer(&mediaRotation)),
+		"AMEDIAFORMAT_KEY_SLICE_HEIGHT":     uintptr(unsafe.Pointer(&mediaSliceHeight)),
 		"AMEDIAFORMAT_KEY_CHANNEL_COUNT":    uintptr(unsafe.Pointer(&mediaChannelCount)),
 		"AMEDIAFORMAT_KEY_COLOR_FORMAT":     uintptr(unsafe.Pointer(&mediaColorFormat)),
 		"AMEDIAFORMAT_KEY_FRAME_RATE":       uintptr(unsafe.Pointer(&mediaFrameRate)),

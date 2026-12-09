@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"rbxrt/internal/apk"
+	"apk-launcher/internal/apk"
 )
 
 // Package is the Roblox client's Android package name.

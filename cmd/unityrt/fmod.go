@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/hostabi"
 )
 
 // FMOD's Android audio output, played by the Java class org.fmod.FMODAudioDevice:

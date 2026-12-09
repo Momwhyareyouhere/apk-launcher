@@ -19,8 +19,8 @@ import (
 	"syscall"
 	"unsafe"
 
-	"rbxrt/internal/engine"
-	"rbxrt/internal/hostabi"
+	"apk-launcher/internal/engine"
+	"apk-launcher/internal/hostabi"
 )
 
 const pageSize = 4096

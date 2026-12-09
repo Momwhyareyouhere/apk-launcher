@@ -113,6 +113,12 @@ func goSyscall(number, a1, a2, a3, a4, a5 uintptr) uintptr {
 		return 0
 	}
 	r := rawSysNoEnter6(number, a1, a2, a3, a4, a5, a6)
+	if int64(r) == -int64(syscall.EINTR) {
+		// a guest signal's kick interrupted the call: run its handler here,
+		// as the kernel would before returning EINTR (the guest retries a
+		// futex wait at once, so it may never be caught in guest code)
+		deliverSignals()
+	}
 	if debugSys && number == 202 { // futex
 		n := atomic.AddUint64(&futexCallCount, 1)
 		if n <= 8 || n%1000000 == 0 {

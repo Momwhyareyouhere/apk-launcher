@@ -42,6 +42,25 @@ func init() {
 	reg("AMediaFormat_getBuffer", goAMediaFormatGetBuffer)
 	reg("AMediaFormat_toString", goAMediaFormatToString)
 
+	// Extractors and data sources: none can be made (no demuxer here), so a
+	// video fails to open, as on a device that cannot play its format.
+	reg("AMediaExtractor_new", goAMediaNull)
+	reg("AMediaDataSource_new", goAMediaNull)
+	for _, n := range []string{"AMediaExtractor_delete", "AMediaExtractor_setDataSource", "AMediaExtractor_setDataSourceFd",
+		"AMediaExtractor_setDataSourceCustom", "AMediaExtractor_selectTrack", "AMediaExtractor_seekTo",
+		"AMediaExtractor_advance", "AMediaCodec_setOutputSurface", "AImageReader_setImageListener",
+		"AImageReader_setBufferRemovedListener", "AImageReader_acquireLatestImage", "AImage_getWidth"} {
+		reg(n, goAMediaStatusInvalid)
+	}
+	for _, n := range []string{"AMediaExtractor_getTrackCount", "AMediaExtractor_getTrackFormat", "AMediaExtractor_readSampleData",
+		"AMediaExtractor_getSampleTime", "AMediaExtractor_getSampleTrackIndex", "AMediaDataSource_delete",
+		"AMediaDataSource_setClose", "AMediaDataSource_setGetSize", "AMediaDataSource_setReadAt",
+		"AMediaDataSource_setUserdata", "AMediaFormat_getFloat", "AMediaFormat_getInt64", "AMediaFormat_getString",
+		"AImage_deleteAsync", "AHardwareBuffer_describe", "ANativeWindow_toSurface",
+		"AChoreographer_getInstance", "AChoreographer_postFrameCallback", "AChoreographer_postFrameCallback64"} {
+		reg(n, goAMediaNull)
+	}
+
 	reg("AMediaCodec_createDecoderByType", goAMediaCodecCreate)
 	reg("AMediaCodec_createEncoderByType", goAMediaCodecCreate)
 	reg("AMediaCodec_createCodecByName", goAMediaCodecCreate)
