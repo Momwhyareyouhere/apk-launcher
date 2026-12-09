@@ -337,8 +337,8 @@ func openWayland(w, h int) error {
 		return fmt.Errorf("creating the xdg_toplevel failed")
 	}
 	wlListen(wl.toplevel, &xdgToplevelListener[0])
-	wlMarshal(wl.toplevel, xdgToplevelSetTitle, 0, waylandXdgWmBaseVersion, CString("rbxrt"))
-	wlMarshal(wl.toplevel, xdgToplevelSetAppID, 0, waylandXdgWmBaseVersion, CString("rbxrt"))
+	wlMarshal(wl.toplevel, xdgToplevelSetTitle, 0, waylandXdgWmBaseVersion, CString(currentWindowTitle()))
+	wlMarshal(wl.toplevel, xdgToplevelSetAppID, 0, waylandXdgWmBaseVersion, CString(windowAppID))
 
 	// Server-side decorations (title bar, close/minimize/maximize buttons) on
 	// compositors that offer them: KDE, sway, Hyprland, wlroots-based ones.

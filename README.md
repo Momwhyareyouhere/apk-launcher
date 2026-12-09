@@ -18,6 +18,39 @@ for games), and every SDK an app bundles (ads, logins, stores) needs answers
 from the runner. Apps that are only Java run in the sibling project
 [dexvm](https://github.com/Momwhyareyouhere/dexvm).
 
+## The launcher
+
+`apk-launcher` keeps your apps as **instances** and starts each with the runner
+that fits it: Roblox goes to `rbxrt`, Unity games to `unityrt`, everything else
+to `dexvm`. An instance is one app with its own data, so you can have the same
+app twice (a second account, say), and several instances can run at the same time.
+
+```
+go build -o apk-launcher ./cmd/apk-launcher
+./apk-launcher add ~/Downloads/game.apkm        # an APK or an .apkm/.apks/.xapk bundle
+./apk-launcher list
+./apk-launcher run vector                       # --detach: in the background
+./apk-launcher clone roblox roblox-alt          # a copy with its own data
+./apk-launcher stop vector
+./apk-launcher log vector                       # the output of its last run
+./apk-launcher clear-data vector                # delete its saves and logins, keep the app
+./apk-launcher                                  # no command: the launcher's window
+```
+
+The window (built with [Fyne](https://fyne.io)) shows a card per app with
+Play/Stop, and a menu with Info, Show log, Open folder, Clone, Rename, Clear data
+and Remove. Add apps with "Add app" or by dropping the file onto the window.
+Games keep running when the window is closed. Each game window is titled
+after its instance.
+
+Instances live in `~/.local/share/apk-launcher/instances/<name>` (`app/` the
+APK, `data/` the app's files, `logs/`). The APK is hard-linked when it is on
+the same disk, so it takes no extra space. The launcher finds the runners next
+to itself, in a `dexvm` folder beside its own folder, or on `$PATH`
+(`APK_LAUNCHER_RBXRT`, `APK_LAUNCHER_UNITYRT` and `APK_LAUNCHER_DEXVM` override
+that). The first build of the window compiles Fyne's graphics library and takes
+a few minutes; later builds are quick.
+
 ## Unity games (unityrt)
 
 ```

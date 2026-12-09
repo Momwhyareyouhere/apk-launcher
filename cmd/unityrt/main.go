@@ -35,8 +35,9 @@ boot   unpack the x86_64 Unity libraries, load libunity.so, run its
 run    the same, then open a window and play Unity's Java side: initJni,
        the surface, resume, focus, and nativeRender once per frame
 
---dir  where the unpacked libraries and the game's files go
-       (default: ~/unityrt-instance/<apk name>)`
+--dir      where the unpacked libraries and the game's files go
+           (default: ~/unityrt-instance/<apk name>)
+--seconds  how long to play (default 60; 0: until the window closes)`
 
 func main() {
 	// Guest threads block in raw futex waits that keep their Go P; with the
@@ -70,8 +71,8 @@ func run(args []string) error {
 			i++
 		case args[i] == "--seconds" && i+1 < len(args):
 			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n <= 0 {
-				return fmt.Errorf("--seconds wants a positive number")
+			if err != nil || n < 0 {
+				return fmt.Errorf("--seconds wants a number of seconds (0: until the window closes)")
 			}
 			seconds = n
 			i++
@@ -104,6 +105,7 @@ func run(args []string) error {
 	if mode == "run" {
 		dir, _ = filepath.Abs(dir)
 		libDir, _ = filepath.Abs(libDir)
+		hostabi.SetWindowName(apkPackage(apkPath), "unityrt")
 		seedJava(dir, libDir, apkPath, apkPackage(apkPath))
 		if err := seedJavaIO(apkPath); err != nil {
 			return err
@@ -417,7 +419,7 @@ func playUnity(seconds int) error {
 	taps := parseTaps(os.Getenv("UNITYRT_TAP"))
 	start := time.Now()
 	frames := 0
-	for time.Since(start) < time.Duration(seconds)*time.Second {
+	for seconds == 0 || time.Since(start) < time.Duration(seconds)*time.Second {
 		pumpInput(injectEvent)
 		scriptedInput(taps, frames, injectEvent)
 		ok := hostabi.CallGuestInt3(render, env, player, 0) & 0xff

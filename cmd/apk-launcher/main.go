@@ -1,0 +1,235 @@
+// Command apk-launcher keeps Android apps as instances and starts each with
+// the runner that fits it (rbxrt, unityrt or dexvm). See internal/launcher.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"apk-launcher/internal/launcher"
+)
+
+const usage = `usage: apk-launcher [<command> ...]
+
+  (no command)                             open the launcher's window
+  add <app.apk|.apkm|.apks|.xapk> [name]   make an instance of an app
+  list                                     all instances, and which run
+  info <name>                              what an instance is and where it lives
+  run <name> [--detach]                    start it (--detach: in the background)
+  stop <name>                              end a running instance
+  clone <name> <new-name>                  a copy with its own data (a second account)
+  rename <name> <new-name>
+  clear-data <name>                        delete its data (saves, logins), keep the app
+  remove <name>                            delete it with all its data
+  log <name>                               the output of its last run
+
+Instances are kept in ~/.local/share/apk-launcher/instances
+($APK_LAUNCHER_HOME/instances if that is set).`
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "apk-launcher: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) > 0 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
+		fmt.Println(usage)
+		return nil
+	}
+	s, err := launcher.OpenDefault()
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 || args[0] == "gui" {
+		return runGUI(s)
+	}
+	cmd, rest := args[0], args[1:]
+	need := func(n int, what string) error {
+		if len(rest) != n {
+			return fmt.Errorf("usage: apk-launcher %s %s", cmd, what)
+		}
+		return nil
+	}
+	switch cmd {
+	case "add":
+		if len(rest) < 1 || len(rest) > 2 {
+			return fmt.Errorf("usage: apk-launcher add <app.apk> [name]")
+		}
+		name := ""
+		if len(rest) == 2 {
+			name = rest[1]
+		}
+		in, err := s.Add(rest[0], name)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("added %s: %s %s, runs with %s\n", in.Name, in.Title(), in.App.VersionName, in.App.Runner)
+		if in.App.Note != "" {
+			fmt.Printf("note: %s\n", in.App.Note)
+		}
+		fmt.Printf("start it with: apk-launcher run %s\n", in.Name)
+		return nil
+
+	case "list":
+		list, err := s.List()
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Println("no instances yet: add one with apk-launcher add <app.apk>")
+			return nil
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(w, "NAME\tAPP\tVERSION\tRUNNER\tSTATE")
+		for _, in := range list {
+			state := "stopped"
+			if pid := launcher.Pid(in); pid != 0 {
+				state = fmt.Sprintf("running (pid %d)", pid)
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", in.Name, in.Title(), in.App.VersionName, in.App.Runner, state)
+		}
+		return w.Flush()
+
+	case "info":
+		if err := need(1, "<name>"); err != nil {
+			return err
+		}
+		in, err := s.Get(rest[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("name:     %s\napp:      %s\npackage:  %s\nversion:  %s (%d)\nrunner:   %s\n",
+			in.Name, in.Title(), in.App.Package, in.App.VersionName, in.App.VersionCode, in.App.Runner)
+		if len(in.App.ABIs) > 0 {
+			fmt.Printf("native:   %s\n", strings.Join(in.App.ABIs, ", "))
+		}
+		if in.App.Note != "" {
+			fmt.Printf("note:     %s\n", in.App.Note)
+		}
+		fmt.Printf("added:    %s\nfolder:   %s\napp file: %s\ndata:     %s\nlog:      %s\n",
+			in.Added.Local().Format("2006-01-02 15:04"), in.Dir(), in.AppPath(), in.DataDir(), in.LogPath())
+		if pid := launcher.Pid(in); pid != 0 {
+			fmt.Printf("state:    running (pid %d)\n", pid)
+		} else {
+			fmt.Printf("state:    stopped\n")
+		}
+		if cmd, err := launcher.Command(in); err == nil {
+			fmt.Printf("command:  %s\n", strings.Join(cmd.Args, " "))
+		} else {
+			fmt.Printf("command:  %v\n", err)
+		}
+		return nil
+
+	case "run":
+		if len(rest) < 1 || len(rest) > 2 || (len(rest) == 2 && rest[1] != "--detach") {
+			return fmt.Errorf("usage: apk-launcher run <name> [--detach]")
+		}
+		in, err := s.Get(rest[0])
+		if err != nil {
+			return err
+		}
+		if len(rest) == 2 {
+			p, err := launcher.Start(in, nil, true)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("%s started (pid %d); its output goes to %s\n", in.Name, p.Cmd.Process.Pid, in.LogPath())
+			return nil
+		}
+		p, err := launcher.Start(in, os.Stdout, false)
+		if err != nil {
+			return err
+		}
+		// Ctrl-C reaches the runner too (same terminal); wait for it to end
+		signal.Ignore(syscall.SIGINT)
+		if err := p.Wait(); err != nil {
+			var ee interface{ ExitCode() int }
+			if errors.As(err, &ee) && ee.ExitCode() == -1 {
+				return nil // ended by a signal: Ctrl-C or closing the window
+			}
+			return fmt.Errorf("%s ended: %v (log: %s)", in.Name, err, in.LogPath())
+		}
+		return nil
+
+	case "stop":
+		if err := need(1, "<name>"); err != nil {
+			return err
+		}
+		in, err := s.Get(rest[0])
+		if err != nil {
+			return err
+		}
+		if err := launcher.Stop(in, 5*time.Second); err != nil {
+			return err
+		}
+		fmt.Printf("%s stopped\n", in.Name)
+		return nil
+
+	case "clone":
+		if err := need(2, "<name> <new-name>"); err != nil {
+			return err
+		}
+		in, err := s.Clone(rest[0], rest[1])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s is a copy of %s with its own data\n", in.Name, rest[0])
+		return nil
+
+	case "rename":
+		if err := need(2, "<name> <new-name>"); err != nil {
+			return err
+		}
+		if err := s.Rename(rest[0], rest[1]); err != nil {
+			return err
+		}
+		fmt.Printf("%s is now %s\n", rest[0], rest[1])
+		return nil
+
+	case "clear-data":
+		if err := need(1, "<name>"); err != nil {
+			return err
+		}
+		if err := s.ClearData(rest[0]); err != nil {
+			return err
+		}
+		fmt.Printf("%s's data is deleted: it starts like newly installed\n", rest[0])
+		return nil
+
+	case "remove":
+		if err := need(1, "<name>"); err != nil {
+			return err
+		}
+		if err := s.Remove(rest[0]); err != nil {
+			return err
+		}
+		fmt.Printf("%s removed\n", rest[0])
+		return nil
+
+	case "log":
+		if err := need(1, "<name>"); err != nil {
+			return err
+		}
+		in, err := s.Get(rest[0])
+		if err != nil {
+			return err
+		}
+		f, err := os.Open(in.LogPath())
+		if err != nil {
+			return fmt.Errorf("%s has no log yet: it has not run", in.Name)
+		}
+		defer f.Close()
+		_, err = io.Copy(os.Stdout, f)
+		return err
+	}
+	return fmt.Errorf("unknown command %q\n%s", cmd, usage)
+}

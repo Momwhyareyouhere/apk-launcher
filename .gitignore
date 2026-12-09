@@ -1,6 +1,7 @@
 # Build artifacts
 /rbxrt
 /unityrt
+/apk-launcher
 /rbxrt-arm64
 /bin/
 /dist/

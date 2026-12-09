@@ -84,7 +84,7 @@ func openX11(w, h int) error {
 	if win == 0 {
 		return fmt.Errorf("XCreateSimpleWindow failed")
 	}
-	callHostC(x11.fnXStoreName, &[9]uintptr{dpy, win, CString("rbxrt")})
+	callHostC(x11.fnXStoreName, &[9]uintptr{dpy, win, CString(currentWindowTitle())})
 	x11.display, x11.window = dpy, win
 	x11SetupInput(xlib)
 	callHostC(x11.fnXMapWindow, &[9]uintptr{dpy, win})
