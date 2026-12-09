@@ -395,6 +395,13 @@ func countFrame() {
 	}
 }
 
+// swapHook runs just before every eglSwapBuffers with the frame's number,
+// while the finished frame is still in the back buffer (screenshots).
+var swapHook func(frame int64)
+
+// SetSwapHook installs f to run before every eglSwapBuffers.
+func SetSwapHook(f func(frame int64)) { swapHook = f }
+
 //go:noinline
 func goEglSwapBuffers(display, surface uintptr) uintptr {
 	if debugFPS {
@@ -404,6 +411,9 @@ func goEglSwapBuffers(display, surface uintptr) uintptr {
 		writeStderrRaw(fmt.Sprintf("rbxrt: gfx: swap %d: last 60 frames: %s\n", n, glCallCounts()))
 	}
 	pumpWindow()
+	if h := swapHook; h != nil {
+		h(atomic.LoadInt64(&eglSwapCount))
+	}
 	r := callHostC(gfx.fnEglSwapBuffers, &[9]uintptr{display, surface})
 	if debugGFX {
 		fmt.Fprintf(os.Stderr, "rbxrt: gfx: eglSwapBuffers(dpy=%#x surf=%#x) -> %#x (count %d)\n",

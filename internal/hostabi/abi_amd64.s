@@ -400,6 +400,7 @@ ok5:
 		MOVQ b+24(FP), SI
 		MOVQ c+32(FP), DX
 		MOVQ gs+0(FP), R9
+		PUSHQ BP // kept for guestThreadExit, which leaves without the guest's epilogues
 		PUSHQ BX
 		MOVQ R9, BX
 		MOVQ SP, 24(BX) // gs.goSP = current Go SP
@@ -408,7 +409,25 @@ ok5:
 		MOVQ SP, 16(BX) // gs.sp = guest SP on return
 		MOVQ 24(BX), SP // restore the Go SP
 		POPQ BX
+		POPQ BP
 		MOVQ AX, ret+40(FP)
+		RET
+
+	// func guestThreadExit(goSP, ret uintptr)
+	//
+	// pthread_exit: leaves the guest thread's code from any depth and makes the
+	// top-level callGuestOnGuestStack that started it return ret, as if the
+	// thread's start routine had returned it. goSP is gs.goSP, where
+	// callGuestOnGuestStack saved BX and BP before switching stacks; every
+	// frame above it (guest frames and the Go host code on the guest stack) is
+	// abandoned, which is what pthread_exit does to a thread's stack.
+	TEXT ·guestThreadExit(SB), NOSPLIT|NOFRAME, $0-16
+		MOVQ goSP+0(FP), R10
+		MOVQ ret+8(FP), AX
+		MOVQ 0(R10), BX  // the BX callGuestOnGuestStack pushed
+		MOVQ 8(R10), BP  // and the BP
+		LEAQ 16(R10), SP // SP now at callGuestOnGuestStack's return address
+		MOVQ AX, 48(SP)  // its ret+40(FP)
 		RET
 
 	// func callGuestDirect(fn, a, b, c uintptr) uintptr
@@ -657,3 +676,70 @@ TEXT ·thunkCallFI(SB), NOSPLIT|NOFRAME, $0-32
 	POPQ BP
 	MOVSD X0, ret+24(FP)
 	RET
+
+// sigDivertTramp: SP points at the interrupted RIP, 136 bytes below the
+// interrupted SP. Saves flags, the general registers and the extended state
+// (x87/SSE/AVX/AVX-512 via XSAVE), calls deliverSignalsAsync like a host
+// function, restores everything and jumps back.
+TEXT ·sigDivertTramp(SB), NOSPLIT|NOFRAME, $0
+	PUSHFQ
+	PUSHQ AX
+	PUSHQ BX
+	PUSHQ CX
+	PUSHQ DX
+	PUSHQ SI
+	PUSHQ DI
+	PUSHQ BP
+	PUSHQ R8
+	PUSHQ R9
+	PUSHQ R10
+	PUSHQ R11
+	PUSHQ R12
+	PUSHQ R13
+	PUSHQ R14
+	PUSHQ R15
+	MOVQ SP, AX
+	SUBQ $(64+4096+64), SP
+	ANDQ $-64, SP
+	MOVQ AX, 0(SP) // the SP to return to
+	// zero the 64-byte XSAVE header (bytes 512..575 of the area at 64(SP))
+	XORQ AX, AX
+	MOVQ AX, (64+512)(SP)
+	MOVQ AX, (64+520)(SP)
+	MOVQ AX, (64+528)(SP)
+	MOVQ AX, (64+536)(SP)
+	MOVQ AX, (64+544)(SP)
+	MOVQ AX, (64+552)(SP)
+	MOVQ AX, (64+560)(SP)
+	MOVQ AX, (64+568)(SP)
+	MOVL $0xff, AX // x87, SSE, AVX, MPX, AVX-512 (no AMX)
+	XORL DX, DX
+	XSAVE64 64(SP)
+	CLD
+	SUBQ $8, SP // SP = 8 (mod 16), as after a call
+	MOVQ -8(FS), R14 // g for the Go callee
+	HOSTCALL(·sigDeliverTarget(SB))
+	ADDQ $8, SP
+	MOVL $0xff, AX
+	XORL DX, DX
+	XRSTOR64 64(SP)
+	MOVQ 0(SP), SP
+	POPQ R15
+	POPQ R14
+	POPQ R13
+	POPQ R12
+	POPQ R11
+	POPQ R10
+	POPQ R9
+	POPQ R8
+	POPQ BP
+	POPQ DI
+	POPQ SI
+	POPQ DX
+	POPQ CX
+	POPQ BX
+	POPQ AX
+	POPFQ
+	LEAQ 136(SP), SP
+	JMP -136(SP)
+

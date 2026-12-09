@@ -221,6 +221,7 @@ func (im *Image) mapSegments() error {
 	im.Base = uintptr(reserved)
 	im.Size = uintptr(total)
 	im.End = im.Base + im.Size
+	hostabi.AddGuestCode(im.Base, im.End)
 	if im.Trace {
 		fmt.Fprintf(os.Stderr, "rbxrt: load base=%#x bias=%#x size=%#x\n", im.Base, im.Bias, im.Size)
 	}

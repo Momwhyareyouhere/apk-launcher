@@ -76,6 +76,21 @@ func byteArray(h uintptr) ([]byte, bool) {
 	return b, ok
 }
 
+// NewByteArray creates a Java byte[] holding a copy of b.
+func NewByteArray(b []byte) uintptr { return newByteArray(b) }
+
+// WriteByteArray copies data into a byte[] at offset off, as a Java method
+// filling the guest's array would; it returns how many bytes fit.
+func WriteByteArray(h uintptr, off int, data []byte) int {
+	jniArrays.Lock()
+	defer jniArrays.Unlock()
+	b, ok := jniArrays.m[h]
+	if !ok || off < 0 || off > len(b) {
+		return 0
+	}
+	return copy(b[off:], data)
+}
+
 // ByteArrayBytes returns a copy of a byte[] the engine passed to Java (nil if
 // h is not a known array).
 func ByteArrayBytes(h uintptr) []byte {

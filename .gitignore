@@ -11,3 +11,4 @@
 # Editor/OS
 *.swp
 .DS_Store
+/unityrt

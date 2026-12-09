@@ -1,0 +1,248 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"strings"
+	"sync"
+
+	"rbxrt/internal/hostabi"
+)
+
+// The window's mouse is a finger on Unity's touchscreen: the left button
+// down/up and motion while it is held become android.view.MotionEvent
+// objects (ACTION_DOWN, ACTION_MOVE, ACTION_UP) given to
+// UnityPlayer.nativeInjectEvent. Keys become android.view.KeyEvent objects
+// (Escape is Android's Back key). Unity reads each event through JNI calls
+// on it, answered here from the event's own state.
+
+const (
+	motionEventClass = "android/view/MotionEvent"
+	keyEventClass    = "android/view/KeyEvent"
+
+	actionDown   = 0
+	actionUp     = 1
+	actionMove   = 2
+	sourceTouch  = 0x1002 // SOURCE_TOUCHSCREEN
+	sourceKbd    = 0x101  // SOURCE_KEYBOARD
+	toolFinger   = 1
+	keyActDown   = 0
+	keyActUp     = 1
+	keycodeBack  = 4
+	keycodeEsc   = 111
+	evdevLeftBtn = 0x110
+)
+
+type motion struct {
+	action       int
+	x, y         float32
+	time, downAt int64 // ms, uptime clock
+}
+
+type keyEv struct {
+	action, code, meta, scan int
+	unicode                  rune
+	time                     int64
+}
+
+var events struct {
+	sync.Mutex
+	motions map[uintptr]motion
+	keys    map[uintptr]keyEv
+	down    bool
+	downAt  int64
+}
+
+func f32(v float32) uintptr { return uintptr(math.Float32bits(v)) }
+
+func seedInput() {
+	events.motions = map[uintptr]motion{}
+	events.keys = map[uintptr]keyEv{}
+	hostabi.SetExclusiveClasses(motionEventClass, keyEventClass)
+	get := func(obj uintptr) motion {
+		events.Lock()
+		defer events.Unlock()
+		return events.motions[obj]
+	}
+	call := hostabi.SetFakeMethodCallFunc
+	ans := func(name string, f func(m motion, sig string, a [3]uintptr) uintptr) {
+		call(motionEventClass, name, func(obj uintptr, sig string, a [3]uintptr) uintptr { return f(get(obj), sig, a) })
+	}
+	ans("getAction", func(m motion, _ string, _ [3]uintptr) uintptr { return uintptr(m.action) })
+	ans("getActionMasked", func(m motion, _ string, _ [3]uintptr) uintptr { return uintptr(m.action) })
+	ans("getActionIndex", func(motion, string, [3]uintptr) uintptr { return 0 })
+	ans("getPointerCount", func(motion, string, [3]uintptr) uintptr { return 1 })
+	ans("getPointerId", func(motion, string, [3]uintptr) uintptr { return 0 })
+	ans("findPointerIndex", func(motion, string, [3]uintptr) uintptr { return 0 })
+	for _, n := range []string{"getX", "getRawX", "getHistoricalX"} {
+		ans(n, func(m motion, _ string, _ [3]uintptr) uintptr { return f32(m.x) })
+	}
+	for _, n := range []string{"getY", "getRawY", "getHistoricalY"} {
+		ans(n, func(m motion, _ string, _ [3]uintptr) uintptr { return f32(m.y) })
+	}
+	ans("getAxisValue", func(m motion, _ string, a [3]uintptr) uintptr {
+		switch int32(a[0]) {
+		case 0: // AXIS_X
+			return f32(m.x)
+		case 1: // AXIS_Y
+			return f32(m.y)
+		case 2: // AXIS_PRESSURE
+			return f32(1)
+		}
+		return f32(0)
+	})
+	ans("getPressure", func(motion, string, [3]uintptr) uintptr { return f32(1) })
+	for _, n := range []string{"getSize", "getTouchMajor", "getTouchMinor", "getToolMajor", "getToolMinor"} {
+		ans(n, func(motion, string, [3]uintptr) uintptr { return f32(0.1) })
+	}
+	for _, n := range []string{"getXPrecision", "getYPrecision"} {
+		ans(n, func(motion, string, [3]uintptr) uintptr { return f32(1) })
+	}
+	ans("getOrientation", func(motion, string, [3]uintptr) uintptr { return f32(0) })
+	ans("getEventTime", func(m motion, _ string, _ [3]uintptr) uintptr { return uintptr(m.time) })
+	ans("getEventTimeNano", func(m motion, _ string, _ [3]uintptr) uintptr { return uintptr(m.time * 1e6) })
+	ans("getDownTime", func(m motion, _ string, _ [3]uintptr) uintptr { return uintptr(m.downAt) })
+	ans("getSource", func(motion, string, [3]uintptr) uintptr { return sourceTouch })
+	ans("isFromSource", func(_ motion, _ string, a [3]uintptr) uintptr {
+		if uint32(a[0])&sourceTouch == uint32(a[0]) {
+			return 1
+		}
+		return 0
+	})
+	ans("getToolType", func(motion, string, [3]uintptr) uintptr { return toolFinger })
+	ans("getDeviceId", func(motion, string, [3]uintptr) uintptr { return 1 })
+	for _, n := range []string{"getMetaState", "getButtonState", "getHistorySize", "getFlags", "getEdgeFlags", "getHistoricalEventTime"} {
+		ans(n, func(motion, string, [3]uintptr) uintptr { return 0 })
+	}
+	ans("getDevice", func(motion, string, [3]uintptr) uintptr { return hostabi.NewFakeObject("android/view/InputDevice") })
+	ans("recycle", func(motion, string, [3]uintptr) uintptr { return 0 })
+	// MotionEvent.obtain(other): a copy Unity keeps while the original is recycled
+	call(motionEventClass, "obtain", func(_ uintptr, sig string, a [3]uintptr) uintptr {
+		if sig != "(Landroid/view/MotionEvent;)Landroid/view/MotionEvent;" {
+			return 0
+		}
+		m := get(a[0])
+		obj := hostabi.NewFakeObject(motionEventClass)
+		events.Lock()
+		events.motions[obj] = m
+		events.Unlock()
+		return obj
+	})
+
+	getKey := func(obj uintptr) keyEv {
+		events.Lock()
+		defer events.Unlock()
+		return events.keys[obj]
+	}
+	kans := func(name string, f func(k keyEv) uintptr) {
+		call(keyEventClass, name, func(obj uintptr, _ string, _ [3]uintptr) uintptr { return f(getKey(obj)) })
+	}
+	kans("getAction", func(k keyEv) uintptr { return uintptr(k.action) })
+	kans("getKeyCode", func(k keyEv) uintptr { return uintptr(k.code) })
+	kans("getScanCode", func(k keyEv) uintptr { return uintptr(k.scan) })
+	kans("getMetaState", func(k keyEv) uintptr { return uintptr(k.meta) })
+	kans("getModifiers", func(k keyEv) uintptr { return uintptr(k.meta) })
+	kans("getUnicodeChar", func(k keyEv) uintptr { return uintptr(k.unicode) })
+	kans("getRepeatCount", func(keyEv) uintptr { return 0 })
+	kans("getEventTime", func(k keyEv) uintptr { return uintptr(k.time) })
+	kans("getDownTime", func(k keyEv) uintptr { return uintptr(k.time) })
+	kans("getSource", func(keyEv) uintptr { return sourceKbd })
+	kans("getDeviceId", func(keyEv) uintptr { return 2 })
+	kans("getFlags", func(keyEv) uintptr { return 0 })
+	kans("isSystem", func(k keyEv) uintptr {
+		if k.code == keycodeBack {
+			return 1
+		}
+		return 0
+	})
+	kans("getCharacters", func(keyEv) uintptr { return 0 })
+}
+
+// pumpInput turns the window's events into Unity input events and hands each
+// to inject (nativeInjectEvent).
+func pumpInput(inject func(event uintptr)) {
+	for _, e := range hostabi.PollInput() {
+		now := monotonicNanos() / 1e6
+		switch e.Kind {
+		case hostabi.InputPointer:
+			action := -1
+			events.Lock()
+			switch {
+			case e.Action == hostabi.PointerDown && e.Button == evdevLeftBtn:
+				action, events.down, events.downAt = actionDown, true, now
+			case e.Action == hostabi.PointerUp && e.Button == evdevLeftBtn && events.down:
+				action, events.down = actionUp, false
+			case e.Action == hostabi.PointerMove && events.down:
+				action = actionMove
+			case e.Action == hostabi.PointerLeave && events.down:
+				action, events.down = actionUp, false
+			}
+			downAt := events.downAt
+			events.Unlock()
+			if action < 0 {
+				continue
+			}
+			obj := hostabi.NewFakeObject(motionEventClass)
+			events.Lock()
+			events.motions[obj] = motion{action: action, x: e.X, y: e.Y, time: now, downAt: downAt}
+			events.Unlock()
+			inject(obj)
+		case hostabi.InputKey:
+			code := e.KeyCode
+			if e.ScanCode == 1 || code == keycodeEsc { // Escape: Back, as on a phone
+				code = keycodeBack
+			}
+			action := keyActUp
+			if e.Down {
+				action = keyActDown
+			}
+			obj := hostabi.NewFakeObject(keyEventClass)
+			events.Lock()
+			events.keys[obj] = keyEv{action: action, code: code, meta: e.Meta, scan: e.ScanCode, unicode: e.Unicode, time: now}
+			events.Unlock()
+			inject(obj)
+		}
+	}
+}
+
+// Scripted taps for testing without a mouse: UNITYRT_TAP="2600:640,502;3000:100,80"
+// taps at (x, y) at those frames (finger down, and up three frames later).
+type scriptedTap struct {
+	frame int
+	x, y  float32
+}
+
+func parseTaps(spec string) []scriptedTap {
+	var taps []scriptedTap
+	for _, part := range strings.Split(spec, ";") {
+		var t scriptedTap
+		if n, _ := fmt.Sscanf(strings.TrimSpace(part), "%d:%f,%f", &t.frame, &t.x, &t.y); n == 3 {
+			taps = append(taps, t)
+		}
+	}
+	return taps
+}
+
+// scriptedInput injects the taps due at this frame.
+func scriptedInput(taps []scriptedTap, frame int, inject func(event uintptr)) {
+	for _, t := range taps {
+		action := -1
+		switch frame {
+		case t.frame:
+			action = actionDown
+		case t.frame + 3:
+			action = actionUp
+		}
+		if action < 0 {
+			continue
+		}
+		now := monotonicNanos() / 1e6
+		obj := hostabi.NewFakeObject(motionEventClass)
+		events.Lock()
+		events.motions[obj] = motion{action: action, x: t.x, y: t.y, time: now, downAt: now}
+		events.Unlock()
+		fmt.Fprintf(os.Stderr, "unityrt: scripted tap %s at %.0f,%.0f (frame %d)\n", map[int]string{0: "down", 1: "up"}[action], t.x, t.y, frame)
+		inject(obj)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -349,6 +350,13 @@ func goCondBroadcast(cond uintptr) int {
 	return 0
 }
 
+// debugWait (RBXRT_DEBUG_WAIT=1) reports every endless futex wait (a lock,
+// condition variable, semaphore or thread join) that has lasted 10 seconds,
+// with the guest code that waits: the way to find what a hung engine waits for.
+var (
+	debugWait = os.Getenv("RBXRT_DEBUG_WAIT") != ""
+)
+
 //go:noinline
 func goCondWait(cond, mutex uintptr) int {
 	v := atomic.LoadUint32(futexWord(cond))
@@ -406,12 +414,94 @@ func futexWord(cond uintptr) *uint32 { return (*uint32)(unsafe.Pointer(cond)) }
 // futexDo performs a futex syscall. val3 (the bitset) is only meaningful for
 // FUTEX_WAIT_BITSET and is ignored by the other operations.
 func futexDo(uaddr, op, val, timeout uintptr) syscall.Errno {
+	if debugWait && (op&0x7f == futexOpWait || op&0x7f == futexOpWaitBitset) {
+		if timeout == 0 {
+			return futexWaitReported(uaddr, op, val)
+		}
+		noteTimedWait("futex", uaddr)
+	}
 	r := rawSysNoEnter6(syscall.SYS_FUTEX, uaddr, op, val, timeout, 0, futexBitsetMatchAny)
 	if int64(r) < 0 {
+		if syscall.Errno(-int64(r)) == syscall.EINTR {
+			deliverSignals() // a guest signal may be what interrupted the wait
+		}
 		setErrno(int32(-int64(r)))
 		return syscall.Errno(-int64(r))
 	}
 	return 0
+}
+
+// futexWaitReported is an endless futex wait that is written down while it
+// lasts (thread, address, guest caller, start), so the watchdog can name the
+// waits a hung engine is stuck in. The wait itself is unchanged.
+func futexWaitReported(uaddr, op, val uintptr) syscall.Errno {
+	rp, _ := guestCapture()
+	tid := syscall.Gettid()
+	waitBook.Store(tid, waitEntry{uaddr: uaddr, caller: rp, since: time.Now()})
+	waitWatchdogOnce.Do(func() { go waitWatchdog() })
+	r := rawSysNoEnter6(syscall.SYS_FUTEX, uaddr, op, val, 0, 0, futexBitsetMatchAny)
+	waitBook.Delete(tid)
+	if int64(r) < 0 {
+		e := syscall.Errno(-int64(r))
+		setErrno(int32(e))
+		return e
+	}
+	return 0
+}
+
+type waitEntry struct {
+	uaddr, caller uintptr
+	since         time.Time
+}
+
+var (
+	waitBook         sync.Map // thread id -> waitEntry
+	waitWatchdogOnce sync.Once
+)
+
+// Timed waits and sleeps are counted per thread and guest call site: a
+// thread that loops on "wait a little, check, wait again" never shows up as
+// an endless wait, but its count grows.
+var timedWaits sync.Map // [2]uintptr{tid, caller} -> *timedWait
+
+type timedWait struct {
+	kind  string
+	uaddr uintptr
+	n     atomic.Int64
+}
+
+func noteTimedWait(kind string, uaddr uintptr) {
+	rp, _ := guestCapture()
+	key := [2]uintptr{uintptr(syscall.Gettid()), rp}
+	v, ok := timedWaits.Load(key)
+	if !ok {
+		v, _ = timedWaits.LoadOrStore(key, &timedWait{kind: kind, uaddr: uaddr})
+	}
+	v.(*timedWait).n.Add(1)
+	waitWatchdogOnce.Do(func() { go waitWatchdog() })
+}
+
+// waitWatchdog prints, every 10 seconds, the endless waits older than 10 s
+// and the timed waits of the last 10 s.
+func waitWatchdog() {
+	for range time.Tick(10 * time.Second) {
+		timedWaits.Range(func(k, v any) bool {
+			key, w := k.([2]uintptr), v.(*timedWait)
+			if n := w.n.Swap(0); n > 0 {
+				writeStderrRaw(fmt.Sprintf("rbxrt: wait: thread %d: %d timed %s waits (%#x) from %s in 10 s\n",
+					key[0], n, w.kind, w.uaddr, guestAddr(key[1])))
+			}
+			return true
+		})
+		waitBook.Range(func(k, v any) bool {
+			e := v.(waitEntry)
+			if d := time.Since(e.since); d > 10*time.Second {
+				writeStderrRaw(fmt.Sprintf("rbxrt: wait: thread %d waits on %#x (value %d) from %s for %ds\n",
+					k.(int), e.uaddr, *(*uint32)(unsafe.Pointer(e.uaddr)), guestAddr(e.caller), int(d.Seconds())))
+			}
+			return true
+		})
+	}
 }
 
 //go:noinline

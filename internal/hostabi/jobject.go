@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
+	"unicode/utf16"
 )
 
 // The engine receives its Java-side data through JNI: it looks classes up,
@@ -31,17 +33,17 @@ type jniMember struct {
 }
 
 var (
-	jniObjMu         sync.Mutex
-	jniObjNext       uintptr = 0x30000000
-	jniObjClasses            = map[uintptr]string{}    // object handle -> class
-	jniClassNames            = map[uintptr]string{}    // class handle -> class
-	jniFieldIds              = map[uintptr]jniMember{} // field id -> member
-	jniMethodIds             = map[uintptr]jniMember{} // method id -> member
-	jniFieldValues           = map[[2]string]uintptr{} // (class, name) -> value
-	jniMethodResults         = map[[2]string]uintptr{} // (class, name) -> result
-	jniMethodFuncs           = map[[2]string]func() uintptr{}
-	jniMethodArgFuncs        = map[[2]string]func(arg uintptr) uintptr{}
-	jniReported              = map[string]bool{}
+	jniObjMu                  sync.Mutex
+	jniObjNext                uintptr = 0x30000000
+	jniObjClasses                     = map[uintptr]string{}    // object handle -> class
+	jniClassNames                     = map[uintptr]string{}    // class handle -> class
+	jniFieldIds                       = map[uintptr]jniMember{} // field id -> member
+	jniMethodIds                      = map[uintptr]jniMember{} // method id -> member
+	jniFieldValues                    = map[[2]string]uintptr{} // (class, name) -> value
+	jniMethodResults                  = map[[2]string]uintptr{} // (class, name) -> result
+	jniMethodFuncs                    = map[[2]string]func() uintptr{}
+	jniMethodArgFuncs                 = map[[2]string]func(arg uintptr) uintptr{}
+	jniReported                       = map[string]bool{}
 	jniNativeGLImplementation uintptr
 )
 
@@ -123,6 +125,80 @@ func SetFakeMethodArgFunc(class, method string, f func(arg uintptr) uintptr) {
 	jniMethodArgFuncs[[2]string{class, method}] = f
 }
 
+var (
+	jniObjectResults   = map[objectMethod]uintptr{} // (object, method) -> result
+	jniMethodCallFuncs = map[[2]string]func(obj uintptr, sig string, args [3]uintptr) uintptr{}
+	jniCtorArgs        = map[uintptr][3]uintptr{} // object -> its constructor's first arguments
+)
+
+// SetFakeMethodCallFunc answers a method of a class with a function that sees
+// the object it is called on (the class, for a static method), the method's
+// signature (to tell overloads apart) and its first three arguments: for Java objects with real behaviour (a zip file, a stream).
+// It takes precedence over the other per-class answers.
+func SetFakeMethodCallFunc(class, method string, f func(obj uintptr, sig string, args [3]uintptr) uintptr) {
+	jniObjMu.Lock()
+	defer jniObjMu.Unlock()
+	jniMethodCallFuncs[[2]string{class, method}] = f
+}
+
+// ConstructorArgs returns the first arguments the engine passed to the
+// constructor of an object it created with NewObject (new Scanner(stream)).
+func ConstructorArgs(obj uintptr) [3]uintptr {
+	jniObjMu.Lock()
+	defer jniObjMu.Unlock()
+	return jniCtorArgs[obj]
+}
+
+// jniStringMethod answers the java.lang.String methods engines call on
+// strings: length (in UTF-16 units), isEmpty, equals, hashCode, toString.
+func jniStringMethod(obj uintptr, name string, arg uintptr) (uintptr, bool) {
+	s, ok := JavaStringValue(obj)
+	if !ok {
+		return 0, false
+	}
+	units := utf16.Encode([]rune(s))
+	switch name {
+	case "length":
+		return uintptr(len(units)), true
+	case "isEmpty":
+		if len(units) == 0 {
+			return 1, true
+		}
+		return 0, true
+	case "equals", "contentEquals":
+		if o, ok := JavaStringValue(arg); ok && o == s {
+			return 1, true
+		}
+		return 0, true
+	case "hashCode":
+		var h int32
+		for _, u := range units {
+			h = 31*h + int32(u)
+		}
+		return uintptr(uint32(h)), true
+	case "toString", "intern", "trim":
+		if name == "trim" {
+			return jniNewStringFromUTF(strings.TrimSpace(s)), true
+		}
+		return obj, true
+	}
+	return 0, false
+}
+
+type objectMethod struct {
+	obj    uintptr
+	method string
+}
+
+// SetObjectMethodResult answers a method called on one particular object, for
+// objects of one class that must answer differently (each java.io.File has its
+// own path). It takes precedence over every per-class answer.
+func SetObjectMethodResult(obj uintptr, method string, v uintptr) {
+	jniObjMu.Lock()
+	defer jniObjMu.Unlock()
+	jniObjectResults[objectMethod{obj, method}] = v
+}
+
 // jniMethodArgValue runs the argument-taking answer for (class, method), if any.
 func jniMethodArgValue(cls, name string, arg uintptr) (uintptr, bool) {
 	jniObjMu.Lock()
@@ -202,10 +278,37 @@ func jniReport(kind string, m jniMember) {
 
 // jniCallInstance handles the Call<Type>Method range: obj has the method id,
 // and the result comes from the class the object instantiates.
-func jniCallInstance(_ uintptr, obj, mid, arg uintptr) uintptr {
+func jniCallInstance(_ uintptr, obj, mid, arg uintptr, args [3]uintptr) uintptr {
 	m := jniMethodIds[mid]
 	cls := jniObjectClass(obj)
 	leaveTraceCall("call", cls, m)
+	jniObjMu.Lock()
+	v, ok := jniObjectResults[objectMethod{obj, m.name}]
+	call, hasCall := jniMethodCallFuncs[[2]string{cls, m.name}]
+	jniObjMu.Unlock()
+	if ok {
+		jniTraceCall("method", cls, m.name, v)
+		return v
+	}
+	if hasCall {
+		return call(obj, m.sig, args)
+	}
+	if v, ok := jniStringMethod(obj, m.name, arg); ok {
+		return v
+	}
+	// java.lang.Class methods on a class handle
+	if name := jniClassName(obj); name != "" {
+		switch m.name {
+		case "getName", "getCanonicalName", "getTypeName":
+			return jniNewStringFromUTF(strings.ReplaceAll(name, "/", "."))
+		case "getSimpleName":
+			simple := name[strings.LastIndexAny(name, "/$")+1:]
+			return jniNewStringFromUTF(simple)
+		}
+	}
+	if m.name == "getClass" && strings.HasPrefix(m.sig, "()") && cls != "" {
+		return jniFindClassHandle(cls)
+	}
 	// MainGameActivity's init-params path asks its ClassLoader to resolve
 	// native model classes. A real CallObjectMethod carries the requested
 	// class name as its first argument; mirror ART by returning that class
@@ -247,13 +350,19 @@ func jniCallInstance(_ uintptr, obj, mid, arg uintptr) uintptr {
 
 // jniCallStatic handles CallStatic<Type>Method: the class is the first
 // argument, and the result is keyed by that class.
-func jniCallStatic(cls, mid, arg uintptr) uintptr {
+func jniCallStatic(cls, mid, arg uintptr, args [3]uintptr) uintptr {
 	m := jniMethodIds[mid]
 	name := jniClassName(cls)
 	if name == "" {
 		name = m.class
 	}
 	leaveTraceCall("static", name, m)
+	jniObjMu.Lock()
+	call, hasCall := jniMethodCallFuncs[[2]string{name, m.name}]
+	jniObjMu.Unlock()
+	if hasCall {
+		return call(cls, m.sig, args)
+	}
 	if name == "com/roblox/engine/jni/NativeGLJavaInterface" && m.name == "getImplementation" {
 		return jniNativeGLImplementation
 	}
@@ -282,7 +391,10 @@ func jniGetFieldValue(obj, fid uintptr) uintptr {
 	m := jniFieldIds[fid]
 	cls := jniObjectClass(obj)
 	jniObjMu.Lock()
-	v, ok := jniFieldValues[[2]string{cls, m.name}]
+	v, ok := jniObjectFields[objectMethod{obj, m.name}]
+	if !ok {
+		v, ok = jniFieldValues[[2]string{cls, m.name}]
+	}
 	jniObjMu.Unlock()
 	if !ok && m.class != cls {
 		jniObjMu.Lock()
@@ -305,6 +417,25 @@ func jniSetFieldValue(obj, fid, v uintptr) {
 	jniObjMu.Lock()
 	defer jniObjMu.Unlock()
 	jniFieldValues[[2]string{cls, m.name}] = v
+	jniObjectFields[objectMethod{obj, m.name}] = v
+}
+
+var jniObjectFields = map[objectMethod]uintptr{} // (object, field) -> value
+
+// SetObjectField sets a field of one particular object (each Message has its
+// own what and obj); reads of it take precedence over per-class values.
+func SetObjectField(obj uintptr, field string, v uintptr) {
+	jniObjMu.Lock()
+	defer jniObjMu.Unlock()
+	jniObjectFields[objectMethod{obj, field}] = v
+}
+
+// ObjectField reads a field set by SetObjectField or by the engine.
+func ObjectField(obj uintptr, field string) (uintptr, bool) {
+	jniObjMu.Lock()
+	defer jniObjMu.Unlock()
+	v, ok := jniObjectFields[objectMethod{obj, field}]
+	return v, ok
 }
 
 // jniGetStaticFieldValue handles GetStatic<Type>Field.

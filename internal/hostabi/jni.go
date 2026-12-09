@@ -6,6 +6,7 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"unicode/utf16"
 	"unsafe"
 )
 
@@ -399,6 +400,20 @@ func NativeMethod(class, name string) (uintptr, bool) {
 	return fn, ok
 }
 
+// NativeClasses returns the classes that have registered native methods, sorted.
+func NativeClasses() []string {
+	jniMu.Lock()
+	defer jniMu.Unlock()
+	var names []string
+	for name, h := range jniClasses {
+		if len(jniNatives[h]) > 0 {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 // NativeNames returns the registered native method names for a class, sorted.
 func NativeNames(class string) []string {
 	jniMu.Lock()
@@ -450,7 +465,8 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 	// fills, writes are stored so a later read sees them.
 	switch {
 	case id >= 34 && id <= 63: // Call<Type>Method[V/A]
-		return jniCallInstance(id, a1, a2, jniFirstCallArg((id-34)%3, a3))
+		form := (id - 34) % 3
+		return jniCallInstance(id, a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, a3, a4, a5))
 	case id >= 95 && id <= 112: // Get<Type>Field 95..103, Set<Type>Field 104..112
 		// The JNI table lists the nine getters (Object, Boolean, Byte, Char,
 		// Short, Int, Long, Float, Double) and then the nine setters. An
@@ -463,7 +479,8 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 		jniSetFieldValue(a1, a2, a3)
 		return 0
 	case id >= 114 && id <= 143: // CallStatic<Type>Method[V/A]
-		return jniCallStatic(a1, a2, jniFirstCallArg((id-114)%3, a3))
+		form := (id - 114) % 3
+		return jniCallStatic(a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, a3, a4, a5))
 	case id >= 145 && id <= 162: // GetStatic<Type>Field 145..153, SetStatic 154..162
 		if id <= 153 {
 			return jniGetStaticFieldValue(a1, a2)
@@ -502,10 +519,18 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 		return a1
 	case jniAllocObject, jniNewObject, jniNewObjectV, jniNewObjectA:
 		// The engine constructs Java objects of its own (bundles, params):
-		// mint one of the requested class so its field reads resolve.
-		return NewFakeObject(jniClassName(a1))
+		// mint one of the requested class so its field reads resolve, and
+		// keep the constructor's arguments for objects with behaviour.
+		obj := NewFakeObject(jniClassName(a1))
+		if id != jniAllocObject {
+			args := jniCallArgs(id-jniNewObject, a3, a4, a5)
+			jniObjMu.Lock()
+			jniCtorArgs[obj] = args
+			jniObjMu.Unlock()
+		}
+		return obj
 	case jniIsInstanceOf:
-		return 1
+		return jniInstanceOf(a1, a2)
 	case jniGetMethodID, jniGetStaticMethodID:
 		return jniMethodHandle(a1, cstr(a2), cstr(a3))
 	case jniGetFieldID, jniGetStaticFieldID:
@@ -537,10 +562,72 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 			stPtr(a1, jniVMAddr)
 		}
 		return 0
-	case jniNewDirectByteBuffer, jniGetDirectBufferAddress, jniGetDirectBufferCapacity:
+	case jniNewDirectByteBuffer: // (address, capacity)
+		return newDirectBufferAt(a1, a2)
+	case jniGetDirectBufferAddress:
+		if b, ok := directBuffer(a1); ok {
+			return b[0]
+		}
 		return 0
+	case jniGetDirectBufferCapacity:
+		if b, ok := directBuffer(a1); ok {
+			return b[1]
+		}
+		return ^uintptr(0) // -1: not a direct buffer
 	case jniGetObjectRefType:
 		return 1 // JNILocalRefType
+	case 7: // FromReflectedMethod(method)
+		return jniFromReflectedMethod(a1)
+	case 8: // FromReflectedField(field)
+		return jniFromReflectedField(a1)
+	case 9: // ToReflectedMethod(class, methodID, isStatic)
+		return jniToReflectedMethod(a1, a2)
+	case 12: // ToReflectedField(class, fieldID, isStatic)
+		return jniToReflectedField(a1, a2)
+	case 164: // GetStringLength: UTF-16 units
+		v, _ := JavaStringValue(a1)
+		return uintptr(len(utf16.Encode([]rune(v))))
+	case 165, 224: // GetStringChars, GetStringCritical(str, isCopy): a UTF-16 copy
+		v, _ := JavaStringValue(a1)
+		u := utf16.Encode([]rune(v))
+		buf := guestMalloc(uintptr(len(u)+1) * 2)
+		if buf == 0 {
+			return 0
+		}
+		dst := unsafe.Slice((*uint16)(unsafe.Pointer(buf)), len(u)+1)
+		copy(dst, u)
+		dst[len(u)] = 0
+		if a2 != 0 {
+			st8(a2, 1)
+		}
+		return buf
+	case 166, 225: // ReleaseStringChars, ReleaseStringCritical: the copy is small and kept
+		return 0
+	case 220: // GetStringRegion(str, start, len, buf)
+		v, _ := JavaStringValue(a1)
+		u := utf16.Encode([]rune(v))
+		start, n := int(int32(a2)), int(int32(a3))
+		if start < 0 || n < 0 || start+n > len(u) || a4 == 0 {
+			return 0
+		}
+		copy(unsafe.Slice((*uint16)(unsafe.Pointer(a4)), n), u[start:start+n])
+		return 0
+	case 221: // GetStringUTFRegion(str, start, len, buf)
+		v, _ := JavaStringValue(a1)
+		u := utf16.Encode([]rune(v))
+		start, n := int(int32(a2)), int(int32(a3))
+		if start < 0 || n < 0 || start+n > len(u) || a4 == 0 {
+			return 0
+		}
+		b := []byte(string(utf16.Decode(u[start : start+n])))
+		dst := unsafe.Slice((*byte)(unsafe.Pointer(a4)), len(b)+1)
+		copy(dst, b)
+		dst[len(b)] = 0
+		return 0
+	case 19: // PushLocalFrame(capacity): local references are never freed here
+		return 0
+	case 20: // PopLocalFrame(result): hands the result back
+		return a1
 	}
 	return jniUnimpl(id)
 }
@@ -556,6 +643,39 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 // vaListFirstGP, when set, reads the first integer argument of a va_list in
 // another layout (ARM64's, in the arm64emu mode) than x86-64's.
 var vaListFirstGP func(p uintptr) uintptr
+
+// jniCallArgs returns the first three integer/pointer arguments of a
+// Call<Type>Method call in any of its three forms: varargs (they are in the
+// next registers), V (a va_list) and A (a jvalue array). Only the first is
+// available where the va_list is not the x86-64 one (ARM64 mode).
+func jniCallArgs(form, a3, a4, a5 uintptr) [3]uintptr {
+	switch form {
+	case 0:
+		return [3]uintptr{a3, a4, a5}
+	case 2:
+		if a3 == 0 {
+			return [3]uintptr{}
+		}
+		return [3]uintptr{ld64(a3), ld64(a3 + 8), ld64(a3 + 16)}
+	}
+	if a3 == 0 || vaListFirstGP != nil {
+		return [3]uintptr{jniFirstCallArg(form, a3)}
+	}
+	var out [3]uintptr
+	gp := uint32(ld64(a3))
+	overflow := ld64(a3 + 8)
+	regSave := ld64(a3 + 16)
+	for i := range out {
+		if gp < 48 {
+			out[i] = ld64(regSave + uintptr(gp))
+			gp += 8
+		} else {
+			out[i] = ld64(overflow)
+			overflow += 8
+		}
+	}
+	return out
+}
 
 func jniFirstCallArg(form, p uintptr) uintptr {
 	if p == 0 {

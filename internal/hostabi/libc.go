@@ -230,6 +230,9 @@ func lower(c byte) byte {
 
 //go:noinline
 func goStrcasecmp(a, b uintptr) int {
+	if a < 4096 || b < 4096 {
+		nullStringFault("strcasecmp", min(a, b))
+	}
 	for {
 		x := lower(*(*byte)(unsafe.Pointer(a)))
 		y := lower(*(*byte)(unsafe.Pointer(b)))

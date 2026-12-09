@@ -1,0 +1,339 @@
+// Command unityrt runs Android games made with Unity (IL2CPP builds) on Linux.
+//
+// Like rbxrt, it loads the APK's x86_64 native libraries into this process,
+// answers their Android imports from internal/hostabi, and plays the part of
+// the Java app (Unity's UnityPlayer) itself. The game's Java code (ad, analytics
+// and store SDKs) is not run.
+//
+// This is the first stage: it loads libunity.so, runs its constructors and
+// JNI_OnLoad, and reports the native methods Unity registers - the calls the
+// Java side will have to make.
+package main
+
+import (
+	"archive/zip"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"rbxrt/internal/apk"
+	"rbxrt/internal/engine"
+	"rbxrt/internal/hostabi"
+	"rbxrt/internal/loader"
+)
+
+const usage = `usage: unityrt boot|run <game.apk> [--dir <folder>] [--seconds N]
+
+boot   unpack the x86_64 Unity libraries, load libunity.so, run its
+       constructors and JNI_OnLoad, and list the Java natives it registers
+run    the same, then open a window and play Unity's Java side: initJni,
+       the surface, resume, focus, and nativeRender once per frame
+
+--dir  where the unpacked libraries and the game's files go
+       (default: ~/unityrt-instance/<apk name>)`
+
+func main() {
+	// Guest threads block in raw futex waits that keep their Go P; with the
+	// default GOMAXPROCS (the CPU count) a few waiting engine threads take
+	// every P and the thread that would wake them never runs: the game hangs
+	// at a random point of its start. Same fix as cmd/rbxrt's main, before any
+	// guest code runs (changing it later stops the world, which cannot finish
+	// once a P is parked in a raw wait). UNITYRT_GOMAXPROCS overrides it.
+	procs := 256
+	if n, err := strconv.Atoi(os.Getenv("UNITYRT_GOMAXPROCS")); err == nil && n > 0 {
+		procs = n
+	}
+	runtime.GOMAXPROCS(procs)
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "unityrt: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) < 2 || (args[0] != "boot" && args[0] != "run") {
+		return fmt.Errorf("%s", usage)
+	}
+	mode, apkPath := args[0], args[1]
+	dir := ""
+	seconds := 60
+	for i := 2; i < len(args); i++ {
+		switch {
+		case args[i] == "--dir" && i+1 < len(args):
+			dir = args[i+1]
+			i++
+		case args[i] == "--seconds" && i+1 < len(args):
+			n, err := strconv.Atoi(args[i+1])
+			if err != nil || n <= 0 {
+				return fmt.Errorf("--seconds wants a positive number")
+			}
+			seconds = n
+			i++
+		default:
+			return fmt.Errorf("unexpected argument %s\n%s", args[i], usage)
+		}
+	}
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		name := strings.TrimSuffix(filepath.Base(apkPath), filepath.Ext(apkPath))
+		dir = filepath.Join(home, "unityrt-instance", name)
+	}
+	libDir := filepath.Join(dir, "lib")
+	if err := extractLibs(apkPath, libDir); err != nil {
+		return err
+	}
+	if mode == "run" {
+		dir, _ = filepath.Abs(dir)
+		libDir, _ = filepath.Abs(libDir)
+		seedJava(dir, libDir, apkPath, apkPackage(apkPath))
+		if err := seedJavaIO(apkPath); err != nil {
+			return err
+		}
+		seedFMOD()
+		seedLoopers()
+		seedShots()
+		seedReflection()
+		seedNekki()
+		seedGoogle()
+		seedPackageManager(apkPath)
+		seedLocale()
+		seedCSharpProxies()
+		seedInput()
+		seedTLS()
+		seedServices()
+		// il2cpp's Boehm GC pauses every thread with a signal (30) before it
+		// collects, and waits for each to answer; this runtime cannot deliver
+		// signals to guest threads yet, so the first collection would hang the
+		// game. Until it can, the GC never collects: memory only grows, which
+		// is fine for a play session of some minutes.
+		if os.Getenv("GC_DONT_GC") == "" {
+			os.Setenv("GC_DONT_GC", "1")
+		}
+		// Unity keeps files relative to the working directory too: the
+		// game's folder, as an Android app runs in its data directory
+		if err := os.Chdir(dir); err != nil {
+			return err
+		}
+	}
+	return boot(libDir, mode == "run", seconds)
+}
+
+// extractLibs copies the APK's lib/x86_64/*.so into libDir, skipping files
+// that are already there and newer than the APK.
+func extractLibs(apkPath, libDir string) error {
+	apkInfo, err := os.Stat(apkPath)
+	if err != nil {
+		return err
+	}
+	z, err := zip.OpenReader(apkPath)
+	if err != nil {
+		return fmt.Errorf("%s: %w", apkPath, err)
+	}
+	defer z.Close()
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		return err
+	}
+	found := false
+	for _, f := range z.File {
+		if !strings.HasPrefix(f.Name, "lib/x86_64/") || !strings.HasSuffix(f.Name, ".so") {
+			continue
+		}
+		found = true
+		out := filepath.Join(libDir, filepath.Base(f.Name))
+		if st, err := os.Stat(out); err == nil && st.ModTime().After(apkInfo.ModTime()) && st.Size() == int64(f.UncompressedSize64) {
+			continue
+		}
+		if err := extractOne(f, out); err != nil {
+			return err
+		}
+	}
+	if !found {
+		return fmt.Errorf("%s has no x86_64 libraries (lib/x86_64): unityrt runs those natively", apkPath)
+	}
+	if _, err := os.Stat(filepath.Join(libDir, "libunity.so")); err != nil {
+		return fmt.Errorf("%s has no lib/x86_64/libunity.so: not a Unity game", apkPath)
+	}
+	return nil
+}
+
+// apkPackage is the APK's package name: the folder the games keeps under
+// Android/data. Read from the manifest by rbxrt's APK package.
+func apkPackage(apkPath string) string {
+	if m := apkManifest(apkPath); m != nil && m.Package != "" {
+		return m.Package
+	}
+	return "com.unity.game"
+}
+
+// apkManifest reads the APK's AndroidManifest.xml (nil if it cannot).
+func apkManifest(apkPath string) *apk.Manifest {
+	z, err := zip.OpenReader(apkPath)
+	if err == nil {
+		defer z.Close()
+		for _, f := range z.File {
+			if f.Name != "AndroidManifest.xml" {
+				continue
+			}
+			if r, err := f.Open(); err == nil {
+				data, _ := io.ReadAll(r)
+				r.Close()
+				if m, err := apk.ParseManifest(data); err == nil {
+					return m
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func extractOne(f *zip.File, out string) error {
+	r, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	tmp := out + ".part"
+	w, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(w, r); err != nil {
+		w.Close()
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, out)
+}
+
+func boot(libDir string, play bool, seconds int) error {
+	hostabi.UseHostLibc()
+	loader.InstallHooks()
+	// The window first, so the engine's egl* imports bind to the host's Mesa
+	if play {
+		if err := hostabi.InitGraphics(); err != nil {
+			return fmt.Errorf("graphics: %w", err)
+		}
+		w, h := hostabi.WindowSize()
+		fmt.Printf("window: %s, %dx%d\n", hostabi.DisplayPlatform(), w, h)
+	}
+	loader.SetSearchPaths([]string{libDir})
+
+	path := filepath.Join(libDir, "libunity.so")
+	b, err := engine.Open(path)
+	if err != nil {
+		return err
+	}
+	b.ClassifyImports()
+	im, err := loader.Load(b, loader.Options{})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("loaded %s at %#x: %d bytes, %d constructors\n", path, im.Base, im.Size, len(im.InitFuncs))
+	if len(im.Unresolved) > 0 {
+		names := make([]string, 0, len(im.Unresolved))
+		for _, u := range im.Unresolved {
+			names = append(names, u.Name)
+		}
+		fmt.Printf("still missing (%d): %s\n", len(names), strings.Join(names, " "))
+	}
+
+	if err := im.RunInit(); err != nil {
+		return err
+	}
+	fmt.Println("constructors: done")
+
+	onLoad, ok := im.Exports["JNI_OnLoad"]
+	if !ok {
+		return fmt.Errorf("libunity.so has no JNI_OnLoad")
+	}
+	v := hostabi.CallGuestInt3(onLoad, hostabi.JavaVM(), 0, 0)
+	fmt.Printf("JNI_OnLoad returned %#x\n", v)
+
+	if !play {
+		for _, class := range hostabi.NativeClasses() {
+			names := hostabi.NativeNames(class)
+			fmt.Printf("%s: %d natives\n  %s\n", class, len(names), strings.Join(names, "\n  "))
+		}
+		return nil
+	}
+	return playUnity(seconds)
+}
+
+const unityPlayer = "com/unity3d/player/UnityPlayer"
+
+// playUnity does what Unity's Java side does (recovered from the APK's
+// com.unity3d.player.UnityPlayer): the constructor calls initJni(context); the
+// "UnityMain" thread then gets the surface (nativeRecreateGfxState), resumes,
+// gains focus, and calls nativeRender for every frame. All of it here runs on
+// one OS thread, which keeps Unity's EGL context on the thread that made it.
+func playUnity(seconds int) error {
+	runtime.LockOSThread()
+	fmt.Fprintf(os.Stderr, "unityrt: main thread is %d\n", syscall.Gettid())
+	native := func(name string) (uintptr, error) {
+		fn, ok := hostabi.NativeMethod(unityPlayer, name)
+		if !ok {
+			return 0, fmt.Errorf("Unity registered no %s.%s", unityPlayer, name)
+		}
+		return fn, nil
+	}
+	env := hostabi.JNIEnvAddr()
+	player := hostabi.NewFakeObject(unityPlayer)
+	activity := hostabi.NewFakeObject("com/unity3d/player/UnityPlayerActivity")
+	hostabi.SetFakeField(unityPlayer, "currentActivity", activity)
+	surface := hostabi.NewFakeObject("android/view/Surface")
+
+	steps := []struct {
+		name string
+		args [2]uintptr
+	}{
+		{"initJni", [2]uintptr{activity, 0}},
+		{"nativeRecreateGfxState", [2]uintptr{0, surface}},
+		{"nativeSendSurfaceChangedEvent", [2]uintptr{}},
+		{"nativeResume", [2]uintptr{}},
+		{"nativeFocusChanged", [2]uintptr{1, 0}},
+	}
+	for _, st := range steps {
+		fn, err := native(st.name)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("java: %s\n", st.name)
+		hostabi.CallGuestInt8(fn, env, player, st.args[0], st.args[1], 0, 0, 0, 0)
+	}
+
+	render, err := native("nativeRender")
+	if err != nil {
+		return err
+	}
+	inject, err := native("nativeInjectEvent")
+	if err != nil {
+		return err
+	}
+	injectEvent := func(event uintptr) { hostabi.CallGuestInt3(inject, env, player, event) }
+	taps := parseTaps(os.Getenv("UNITYRT_TAP"))
+	start := time.Now()
+	frames := 0
+	for time.Since(start) < time.Duration(seconds)*time.Second {
+		pumpInput(injectEvent)
+		scriptedInput(taps, frames, injectEvent)
+		ok := hostabi.CallGuestInt3(render, env, player, 0) & 0xff
+		frames++
+		if frames == 1 || frames%300 == 0 {
+			_, _, _, swaps := hostabi.EGLCounts()
+			fmt.Printf("frame %d: nativeRender -> %d, %d buffer swaps, %.0f s\n", frames, ok, swaps, time.Since(start).Seconds())
+		}
+		if ok == 0 && frames > 1 {
+			fmt.Println("nativeRender returned false: Unity wants to stop")
+			break
+		}
+	}
+	return nil
+}

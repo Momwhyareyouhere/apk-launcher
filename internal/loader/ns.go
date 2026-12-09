@@ -65,10 +65,24 @@ func dlopenImpl(name string, flags uintptr) uintptr {
 	if h := hostabi.VirtualLibrary(name); h != 0 {
 		return h // provided by the runtime itself (AAudio, NDK media, ...)
 	}
+	candidates := []string{}
+	if filepath.IsAbs(name) {
+		candidates = append(candidates, name) // a full path is used as given
+	}
 	for _, dir := range searchPaths {
-		p := filepath.Join(dir, filepath.Base(name))
+		candidates = append(candidates, filepath.Join(dir, filepath.Base(name)))
+	}
+	for _, p := range candidates {
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
 			continue
+		}
+		// Already loaded (the main library, or an earlier dlopen): the same
+		// handle again, as on Android; loading it twice would run its
+		// constructors twice and give it two copies of every global.
+		for _, im := range Images() {
+			if im.Eng != nil && sameFile(im.Eng.Path, p) {
+				return im.Base
+			}
 		}
 		b, err := engine.Open(p)
 		if err != nil {
@@ -77,6 +91,13 @@ func dlopenImpl(name string, flags uintptr) uintptr {
 		}
 		im, err := Load(b, Options{})
 		if err != nil {
+			setErr("rbxrt: dlopen: %v", err)
+			return 0
+		}
+		// Android's linker runs a library's constructors (init_array) before
+		// dlopen returns; without them its globals stay zero (an empty
+		// std::map whose header was never set up crashes the first insert).
+		if err := im.RunInit(); err != nil {
 			setErr("rbxrt: dlopen: %v", err)
 			return 0
 		}
@@ -245,4 +266,14 @@ func dliteratephdr(cb uintptr, data uintptr) int {
 		}
 	}
 	return 0
+}
+
+// sameFile reports whether two paths name the same file.
+func sameFile(a, b string) bool {
+	if a == b {
+		return true
+	}
+	sa, err1 := os.Stat(a)
+	sb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(sa, sb)
 }

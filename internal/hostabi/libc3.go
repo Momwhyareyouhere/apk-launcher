@@ -103,6 +103,15 @@ func goSyscall(number, a1, a2, a3, a4, a5 uintptr) uintptr {
 				n, a1, a2, a3, a4, a6)
 		}
 	}
+	if debugWait && number == 202 && a4 != 0 && (a2&0x7f == futexOpWait || a2&0x7f == futexOpWaitBitset) {
+		noteTimedWait("futex", a1)
+	}
+	if debugWait && number == 202 && a4 == 0 && (a2&0x7f == futexOpWait || a2&0x7f == futexOpWaitBitset) {
+		if e := futexWaitReported(a1, a2, a3); e != 0 {
+			return ^uintptr(0) // -1, errno set
+		}
+		return 0
+	}
 	r := rawSysNoEnter6(number, a1, a2, a3, a4, a5, a6)
 	if debugSys && number == 202 { // futex
 		n := atomic.AddUint64(&futexCallCount, 1)
@@ -828,7 +837,6 @@ func goSigismember(set, sig uintptr) int {
 }
 
 //go:noinline
-func goRaise(sig uintptr) int { return 0 }
 
 // --- pthread scheduling / rwlocks ------------------------------------------
 
@@ -882,10 +890,23 @@ func goPthreadGetattrNp(thread, attr uintptr) int {
 
 //go:noinline
 func goPthreadExit(retval uintptr) {
-	// With a single guest thread there is nothing to unwind to. Returning is
-	// the least destructive behaviour; a real implementation would tear down
-	// the thread's guest stack.
+	// pthread_exit never returns: the caller's next bytes may be another
+	// function entirely (Unity's thread wrapper falls into an unrelated list
+	// unlink). For a thread pthread_create started, leave its code and make
+	// its start routine "return" retval: the creating goroutine then runs the
+	// TLS destructors and wakes pthread_join as for a normal return.
+	gs := getGuestStack(getg())
+	if guestCall == nil && gs.handle != 0 && gs.depth > 0 && gs.goSP != 0 {
+		gs.depth = 1 // invokeGuest's bookkeeping after the top-level call
+		guestThreadExit(gs.goSP, retval)
+	}
+	// A thread the guest did not create (the main thread): end the call
+	// chain is impossible; report it, as continuing would run arbitrary code.
+	fmt.Fprintf(os.Stderr, "rbxrt: pthread_exit on a thread pthread_create did not start (ignored)\n")
 }
+
+// guestThreadExit is implemented in abi_amd64.s.
+func guestThreadExit(goSP, ret uintptr)
 
 // A read/write lock degenerates to a plain lock when there is only one thread
 // that ever holds it, which is the case today. The lock word lives in the

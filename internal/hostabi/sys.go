@@ -56,6 +56,18 @@ func PatchGuest(addr uintptr, b []byte) error {
 // guestAddr renders an address as "+0x<off>" relative to the guest image when
 // it lies inside it, and as a raw address otherwise.
 func guestAddr(a uintptr) string {
+	// With several libraries loaded, name the one holding the address:
+	// "libil2cpp.so+0x1234" (dladdr fills Dl_info: fname, fbase, sname, saddr)
+	if dlHooks.Addr != nil && a != 0 {
+		info := new([4]uintptr) // heap: Go never moves it
+		if dlHooks.Addr(a, uintptr(unsafe.Pointer(info))) != 0 && info[1] != 0 && info[0] != 0 {
+			name := cstr(info[0])
+			if i := strings.LastIndexByte(name, '/'); i >= 0 {
+				name = name[i+1:]
+			}
+			return fmt.Sprintf("%s+0x%x", name, a-info[1])
+		}
+	}
 	if guestBias != 0 && a >= guestBias {
 		return fmt.Sprintf("+0x%x", a-guestBias)
 	}
@@ -598,11 +610,15 @@ func goClockGettime(clockid, tp uintptr) int {
 
 //go:noinline
 func goNanosleep(req, rem uintptr) int {
+	if debugWait {
+		noteTimedWait("sleep", 0)
+	}
 	if req != 0 {
 		sec := *(*int64)(unsafe.Pointer(req))
 		nsec := *(*int64)(unsafe.Pointer(req + 8))
 		time.Sleep(time.Duration(sec)*time.Second + time.Duration(nsec))
 	}
+	deliverSignals()
 	return 0
 }
 
@@ -1038,7 +1054,9 @@ func goPthreadSelf() uintptr {
 	gsMu.Lock()
 	gs := gsMap[g]
 	gsMu.Unlock()
-	return pthreadID(g, gs)
+	id := pthreadID(g, gs)
+	noteSigThread(id)
+	return id
 }
 
 // pthreadID is the pthread_t of the thread running on goroutine g: its
@@ -1425,15 +1443,6 @@ var tlsKeyNext uint32
 //go:noinline
 func goPthreadSetnameNp(thread, name uintptr) int { return 0 }
 
-//go:noinline
-func goPthreadSigmask(how, set, old uintptr) int {
-	// Guest threads never have signals delivered to them by this runtime, so
-	// their mask is always empty; report that (bionic's 8-byte sigset_t).
-	if old != 0 {
-		*(*uint64)(unsafe.Pointer(old)) = 0
-	}
-	return 0
-}
 
 //go:noinline
 func goPthreadAttrInit(a uintptr) int {
@@ -1501,6 +1510,7 @@ func goPthreadCreate(threadp, attr, start, arg uintptr) int {
 		defer guestThreads.Add(-1)
 		g := getg()
 		getGuestStack(g).handle = p // before any guest code can ask
+		noteSigThread(p)
 		t.ret = uintptr(CallGuestInt3(start, arg, 0, 0))
 		// The goroutine is about to end, and the Go runtime will recycle its g
 		// struct for a later goroutine. Drop everything keyed by this g now, or
