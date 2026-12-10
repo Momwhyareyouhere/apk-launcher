@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"image/color"
@@ -55,8 +56,12 @@ type card struct {
 	play  *widget.Button
 }
 
+//go:embed icon.png
+var iconPNG []byte
+
 func runGUI(s *launcher.Store) error {
 	a := app.NewWithID(appID)
+	a.SetIcon(fyne.NewStaticResource("apk-launcher.png", iconPNG))
 	g := &gui{
 		store:    s,
 		app:      a,
@@ -602,7 +607,11 @@ func (g *gui) showArm64(setupNow bool, then func()) {
 	showStatus := func() {
 		st := g.store.Arm64Status()
 		if st.Installed {
-			status.SetText(fmt.Sprintf("arm64emu %s from %s\n%s", st.Commit, st.Date, st.Subject))
+			when := ""
+			if st.Date != "" {
+				when = " from " + st.Date
+			}
+			status.SetText(fmt.Sprintf("arm64emu %s%s\n%s", st.Commit, when, st.Subject))
 		} else {
 			status.SetText("Not set up yet. Apps in the ARM64 mode need it.")
 		}

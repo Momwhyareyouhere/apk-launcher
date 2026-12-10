@@ -1,0 +1,83 @@
+package launcher
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// Running as an AppImage: the programs come inside it, in a folder that the
+// AppImage mounts only while apk-launcher runs. Games keep running after the
+// launcher's window closes, so they cannot run from there: InstallBundled
+// copies the bundled programs to <root>/../runtime once per version, and
+// FindRunner then takes them from that copy.
+
+// runtimeDir is set when the bundled programs are in use.
+var runtimeDir string
+
+// bundledFiles are the programs (and files) an AppImage brings along.
+var bundledFiles = []string{"rbxrt", "unityrt", "rbxrt-arm64", "dexvm", "framework.dex", "VERSION", "ARM64EMU_VERSION"}
+
+// InstallBundled copies the programs next to apk-launcher into the
+// launcher's runtime folder, when apk-launcher runs from an AppImage
+// ($APPIMAGE set, the programs next to it with a VERSION file).
+func (s *Store) InstallBundled() error {
+	if os.Getenv("APPIMAGE") == "" {
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	src := filepath.Dir(exe)
+	version, err := os.ReadFile(filepath.Join(src, "VERSION"))
+	if err != nil {
+		return nil // not a packaged build
+	}
+	dst := filepath.Join(filepath.Dir(s.Root), "runtime")
+	if have, err := os.ReadFile(filepath.Join(dst, "VERSION")); err == nil && bytes.Equal(have, version) {
+		runtimeDir = dst
+		return nil
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	for _, f := range bundledFiles {
+		from := filepath.Join(src, f)
+		if _, err := os.Stat(from); err != nil {
+			continue
+		}
+		// copy beside, then rename: a running game keeps its old program
+		tmp := filepath.Join(dst, "."+f+".new")
+		if err := copyFile(from, tmp); err != nil {
+			return fmt.Errorf("copying %s: %w", f, err)
+		}
+		if err := os.Rename(tmp, filepath.Join(dst, f)); err != nil {
+			return err
+		}
+	}
+	runtimeDir = dst
+	return nil
+}
+
+// bundled is the copied program name, or "" when there is none.
+func bundled(name string) string {
+	if runtimeDir == "" {
+		return ""
+	}
+	p := filepath.Join(runtimeDir, name)
+	if isExecutable(p) {
+		return p
+	}
+	return ""
+}
+
+// bundledArm64Version is the arm64emu commit an AppImage was built with.
+func bundledArm64Version() string {
+	if runtimeDir == "" {
+		return ""
+	}
+	b, _ := os.ReadFile(filepath.Join(runtimeDir, "ARM64EMU_VERSION"))
+	return string(bytes.TrimSpace(b))
+}

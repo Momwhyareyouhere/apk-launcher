@@ -58,6 +58,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := s.InstallBundled(); err != nil {
+		return fmt.Errorf("setting up the programs that come with the AppImage: %w", err)
+	}
 	if len(args) == 0 || args[0] == "gui" {
 		return runGUI(s)
 	}
@@ -238,7 +241,11 @@ func run(args []string) error {
 			return fmt.Errorf("usage: apk-launcher arm64 [update]")
 		}
 		if st := s.Arm64Status(); st.Installed {
-			fmt.Printf("arm64emu %s from %s: %s\nin %s\n", st.Commit, st.Date, st.Subject, s.Arm64Dir())
+			when := ""
+			if st.Date != "" {
+				when = " from " + st.Date
+			}
+			fmt.Printf("arm64emu %s%s: %s\n", st.Commit, when, st.Subject)
 		} else {
 			fmt.Println("the ARM64 emulator is not set up: apk-launcher arm64 update")
 		}

@@ -25,6 +25,9 @@ func FindRunner(r Runner) (string, error) {
 		}
 		return "", fmt.Errorf("APK_LAUNCHER_%s=%s is not a program", strings.ToUpper(name), p)
 	}
+	if p := bundled(name); p != "" { // from the AppImage
+		return p, nil
+	}
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
 		cands := []string{filepath.Join(dir, name)}
@@ -81,6 +84,11 @@ func Command(in *Instance) (*exec.Cmd, error) {
 // launcher builds with its own arm64emu.
 func arm64Command(in *Instance) (*exec.Cmd, error) {
 	prog := arm64Runner(filepath.Dir(in.dir))
+	if !isExecutable(prog) {
+		if p := bundled("rbxrt-arm64"); p != "" { // the AppImage's, until an update
+			prog = p
+		}
+	}
 	if p := os.Getenv("APK_LAUNCHER_RBXRT_ARM64"); p != "" {
 		prog = p
 	}

@@ -67,6 +67,17 @@ to itself, in a `dexvm` folder beside its own folder, or on `$PATH`
 that). The first build of the window compiles Fyne's graphics library and takes
 a few minutes; later builds are quick.
 
+### AppImage
+
+`packaging/appimage/build.sh` builds `dist/APK_Launcher-x86_64.AppImage`: one
+file with the launcher and all its runners (rbxrt, unityrt, rbxrt-arm64,
+dexvm). It needs the arm64emu and dexvm sources next to this repository and
+[appimagetool](https://github.com/AppImage/appimagetool). On its first start
+(and after an update of the AppImage) it copies its programs to
+`~/.local/share/apk-launcher/runtime/`, so games keep running after the
+launcher's window closes. It uses the PC's own OpenGL, X11/Wayland, SDL2,
+cairo and PulseAudio.
+
 ## Unity games (unityrt)
 
 ```

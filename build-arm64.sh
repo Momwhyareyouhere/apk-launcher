@@ -27,5 +27,5 @@ package arm64emu
 var LibStamp = "$sum"
 GO
 CGO_CFLAGS="${CGO_CFLAGS:--O2 -g} -I$EMU" CGO_LDFLAGS="${CGO_LDFLAGS:--O2 -g} $EMU/libarm64emu.a" \
-	nice go build -p 2 -tags arm64emu -o "$OUT" ./cmd/rbxrt
+	nice go build -p 2 -trimpath -tags arm64emu -o "$OUT" ./cmd/rbxrt
 echo "built $OUT (emulator $sum)"

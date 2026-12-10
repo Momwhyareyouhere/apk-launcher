@@ -27,6 +27,10 @@ const Arm64Repo = "https://github.com/Momwhyareyouhere/arm64emu"
 
 // ErrArm64NotSetUp: the instance is in ARM64 mode, but the emulator is not
 // set up yet (SetupArm64 does that).
+// LauncherRepo is apk-launcher's own source, for building rbxrt-arm64 when
+// no source is at hand (an AppImage).
+const LauncherRepo = "https://github.com/Momwhyareyouhere/apk-launcher"
+
 var ErrArm64NotSetUp = errors.New("the ARM64 emulator is not set up yet")
 
 // Arm64Dir is the folder of the launcher's own arm64emu and its programs.
@@ -55,6 +59,9 @@ func (s *Store) Arm64Status() Arm64Status {
 		}
 	} else {
 		st.Installed = false
+	}
+	if !st.Installed && bundled("rbxrt-arm64") != "" {
+		st = Arm64Status{Installed: true, Commit: bundledArm64Version(), Subject: "the version this AppImage came with"}
 	}
 	return st
 }
@@ -93,7 +100,21 @@ func (s *Store) SetupArm64(w io.Writer) error {
 	}
 	src, err := sourceDir("APK_LAUNCHER_SRC", "apk-launcher", "build-arm64.sh")
 	if err != nil {
-		return err
+		// an AppImage has no source with it: fetch apk-launcher's too
+		// (building still needs Go, git and a C compiler on this PC)
+		for _, tool := range []string{"git", "go", "cc", "make"} {
+			if _, err := exec.LookPath(tool); err != nil {
+				return fmt.Errorf("updating builds arm64emu, which needs %s: install git, Go, make and a C compiler (gcc)", tool)
+			}
+		}
+		src = filepath.Join(base, "src", "apk-launcher")
+		os.RemoveAll(src)
+		fmt.Fprintf(w, "\n== downloading apk-launcher's source (to build rbxrt-arm64)\n")
+		cmd := exec.Command("git", "clone", "--depth", "1", LauncherRepo, src)
+		cmd.Stdout, cmd.Stderr = w, w
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("downloading apk-launcher's source: %w", err)
+		}
 	}
 	repo := Arm64Repo
 	if r := os.Getenv("APK_LAUNCHER_ARM64EMU_REPO"); r != "" {

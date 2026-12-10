@@ -6,4 +6,4 @@ package arm64emu
 // program only when a package's compiled output changes, so the checksum is
 // used (LibStamp is printed by rbxrt arm64): a changed emulator changes this
 // package and gets linked in.
-var LibStamp = "7bbd26b07061a783"
+var LibStamp = "3d70882ec1b8a089"
