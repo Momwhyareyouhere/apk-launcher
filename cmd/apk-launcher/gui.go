@@ -78,8 +78,9 @@ func (g *gui) build() {
 	add := widget.NewButtonWithIcon("Add app", theme.ContentAddIcon(), g.pickFile)
 	add.Importance = widget.HighImportance
 	reload := widget.NewButtonWithIcon("", theme.ViewRefreshIcon(), g.refresh)
+	arm := widget.NewButtonWithIcon("ARM64", theme.ComputerIcon(), func() { g.showArm64(false, nil) })
 	title := widget.NewLabelWithStyle("Your apps", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	bar := container.NewBorder(nil, nil, title, container.NewHBox(reload, add))
+	bar := container.NewBorder(nil, nil, title, container.NewHBox(reload, arm, add))
 
 	g.grid = container.NewGridWrap(fyne.NewSize(230, 206))
 	hint := widget.NewLabel("No apps yet.\nAdd an APK or an .apkm/.apks/.xapk bundle with \"Add app\",\nor drop the file onto this window.")
@@ -197,6 +198,9 @@ func (g *gui) newCard(in *launcher.Instance) fyne.CanvasObject {
 		parts = append(parts, in.App.VersionName)
 	}
 	parts = append(parts, string(in.App.Runner))
+	if in.Arm64 {
+		parts = append(parts, "ARM64")
+	}
 	sub := strings.Join(parts, " · ")
 	detail := widget.NewLabel(sub)
 	detail.Alignment = fyne.TextAlignCenter
@@ -230,6 +234,7 @@ func (g *gui) menu(in *launcher.Instance) *fyne.Menu {
 		fyne.NewMenuItem("Clone…", func() { g.clone(in) }),
 		fyne.NewMenuItem("Rename…", func() { g.rename(in) }),
 		fyne.NewMenuItem("Clear data…", func() { g.clearData(in) }),
+		g.arm64Item(in),
 		fyne.NewMenuItem("Remove…", func() { g.remove(in) }),
 	)
 }
@@ -252,6 +257,17 @@ func (g *gui) playOrStop(c *card) {
 	}
 	// detached: the game keeps running when this window is closed
 	p, err := launcher.Start(in, nil, true)
+	if errors.Is(err, launcher.ErrArm64NotSetUp) {
+		dialog.ShowConfirm("Set up the ARM64 emulator?",
+			in.Name+" runs in the ARM64 mode, which needs the ARM64 emulator.\n"+
+				"The launcher downloads arm64emu from GitHub and builds it (a few minutes).",
+			func(ok bool) {
+				if ok {
+					g.showArm64(true, func() { g.playOrStop(c) })
+				}
+			}, g.win)
+		return
+	}
 	if err != nil {
 		dialog.ShowError(err, g.win)
 		return
@@ -560,4 +576,113 @@ func (g *gui) remove(in *launcher.Instance) {
 			}
 			g.refresh()
 		}, g.win)
+}
+
+// ---- the ARM64 emulator
+
+func (g *gui) arm64Item(in *launcher.Instance) *fyne.MenuItem {
+	item := fyne.NewMenuItem("ARM64 mode", func() {
+		if _, err := g.store.SetArm64(in.Name, !in.Arm64); err != nil {
+			dialog.ShowError(err, g.win)
+			return
+		}
+		g.refresh()
+	})
+	item.Checked = in.Arm64
+	item.Disabled = !in.Arm64 && !launcher.CanArm64(in)
+	return item
+}
+
+// showArm64 opens the emulator's window: its version and an Update button.
+// With setupNow the update starts right away; then runs after it worked.
+func (g *gui) showArm64(setupNow bool, then func()) {
+	w := g.app.NewWindow("ARM64 emulator")
+	status := widget.NewLabel("")
+	status.Wrapping = fyne.TextWrapWord
+	showStatus := func() {
+		st := g.store.Arm64Status()
+		if st.Installed {
+			status.SetText(fmt.Sprintf("arm64emu %s from %s\n%s", st.Commit, st.Date, st.Subject))
+		} else {
+			status.SetText("Not set up yet. Apps in the ARM64 mode need it.")
+		}
+	}
+	showStatus()
+	out := widget.NewTextGrid()
+	scroll := container.NewScroll(out)
+	scroll.Hide()
+	busy := widget.NewProgressBarInfinite()
+	busy.Hide()
+	var update *widget.Button
+	update = widget.NewButtonWithIcon("Update", theme.DownloadIcon(), func() {
+		update.Disable()
+		busy.Show()
+		scroll.Show()
+		log := &guiWriter{show: func(s string) {
+			out.SetText(s)
+			scroll.ScrollToBottom()
+		}}
+		go func() {
+			err := g.store.SetupArm64(log)
+			fyne.Do(func() {
+				busy.Hide()
+				update.Enable()
+				showStatus()
+				if err != nil {
+					dialog.ShowError(fmt.Errorf("the update did not work, the old version stays: %w", err), w)
+					return
+				}
+				g.refresh()
+				if then != nil {
+					w.Close()
+					then()
+				}
+			})
+		}()
+	})
+	update.Importance = widget.HighImportance
+	if !g.store.Arm64Status().Installed {
+		update.SetText("Set up")
+	}
+	note := widget.NewLabel("Update downloads the newest arm64emu from GitHub and builds it, with rbxrt-arm64 " +
+		"and dexvm. The old version is replaced only once the new one works.")
+	note.Wrapping = fyne.TextWrapWord
+	note.Importance = widget.LowImportance
+	top := container.NewVBox(status, note, container.NewHBox(update), busy)
+	w.SetContent(container.NewBorder(container.NewPadded(top), nil, nil, nil, scroll))
+	w.Resize(fyne.NewSize(720, 480))
+	w.Show()
+	if setupNow {
+		update.OnTapped()
+	}
+}
+
+// guiWriter collects a command's output and shows its end in the window,
+// at most a few times a second.
+type guiWriter struct {
+	show    func(string)
+	mu      sync.Mutex
+	buf     []byte
+	pending bool
+}
+
+func (w *guiWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	w.buf = append(w.buf, p...)
+	if len(w.buf) > 64<<10 {
+		w.buf = append([]byte(nil), w.buf[len(w.buf)-32<<10:]...)
+	}
+	schedule := !w.pending
+	w.pending = true
+	w.mu.Unlock()
+	if schedule {
+		time.AfterFunc(200*time.Millisecond, func() {
+			w.mu.Lock()
+			text := string(w.buf)
+			w.pending = false
+			w.mu.Unlock()
+			fyne.Do(func() { w.show(strings.ToValidUTF8(text, "?")) })
+		})
+	}
+	return len(p), nil
 }

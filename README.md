@@ -36,6 +36,8 @@ go build -o apk-launcher ./cmd/apk-launcher
 ./apk-launcher clear-data vector                # delete its saves and logins, keep the app
 ./apk-launcher import roblox.apk ~/rbxrt-instance   # add an app with an old runner folder's data
 ./apk-launcher update-info vector               # read the app's name and icon again
+./apk-launcher arm64 update                     # set up / update the ARM64 emulator
+./apk-launcher set-arm64 roblox on              # run Roblox's ARM64 engine in the emulator
 ./apk-launcher                                  # no command: the launcher's window
 ```
 
@@ -43,7 +45,18 @@ The window (built with [Fyne](https://fyne.io)) shows a card per app, with the
 app's own name and icon (read from its resources.arsc), and
 Play/Stop, and a menu with Info, Show log, Open folder, Clone, Rename, Clear data
 and Remove. Add apps with "Add app" or by dropping the file onto the window.
-Games keep running when the window is closed. Each game window is titled
+Games keep running when the window is closed.
+
+**ARM64 mode.** The launcher keeps its own copy of
+[arm64emu](https://github.com/Momwhyareyouhere/arm64emu) in
+`~/.local/share/apk-launcher/arm64/`. "Update" (the window's ARM64 button, or
+`apk-launcher arm64 update`) clones the newest arm64emu, builds it, and builds
+`rbxrt-arm64` and dexvm with it; the old copy is replaced only once the new one
+has built. An instance in the ARM64 mode (Roblox; an ARM64-only Roblox APK is
+switched on by itself) runs its ARM64 engine in the emulator: it works, but
+much more slowly. dexvm uses the emulator by itself for apps with ARM64
+libraries; unityrt has no ARM64 mode yet. Building needs this repository's
+source (for `build-arm64.sh`), Go, git and a C compiler. Each game window is titled
 after its instance.
 
 Instances live in `~/.local/share/apk-launcher/instances/<name>` (`app/` the

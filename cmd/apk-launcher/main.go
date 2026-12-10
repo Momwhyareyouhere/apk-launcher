@@ -28,6 +28,9 @@ const usage = `usage: apk-launcher [<command> ...]
   rename <name> <new-name>
   import <app> <folder> [name]             add an app with the data of an old runner folder
                                            (moved in), e.g. ~/rbxrt-instance
+  arm64 [update]                           show the ARM64 emulator's version, or set it
+                                           up / update it to the newest (clone + build)
+  set-arm64 <name> on|off                  run an app in the ARM64 mode (Roblox)
   update-info <name>                       read the app's name and icon again
   clear-data <name>                        delete its data (saves, logins), keep the app
   remove <name>                            delete it with all its data
@@ -39,6 +42,9 @@ Instances are kept in ~/.local/share/apk-launcher/instances
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintf(os.Stderr, "apk-launcher: %v\n", err)
+		if errors.Is(err, launcher.ErrArm64NotSetUp) {
+			fmt.Fprintln(os.Stderr, "set it up with: apk-launcher arm64 update")
+		}
 		os.Exit(1)
 	}
 }
@@ -98,7 +104,11 @@ func run(args []string) error {
 			if pid := launcher.Pid(in); pid != 0 {
 				state = fmt.Sprintf("running (pid %d)", pid)
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", in.Name, in.Title(), in.App.VersionName, in.App.Runner, state)
+			runner := string(in.App.Runner)
+			if in.Arm64 {
+				runner += " (ARM64)"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", in.Name, in.Title(), in.App.VersionName, runner, state)
 		}
 		return w.Flush()
 
@@ -215,6 +225,41 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Printf("added %s (%s) with the data from %s\n", in.Name, in.Title(), rest[1])
+		return nil
+
+	case "arm64":
+		if len(rest) == 1 && (rest[0] == "update" || rest[0] == "setup") {
+			if err := s.SetupArm64(os.Stdout); err != nil {
+				return fmt.Errorf("the ARM64 emulator was not updated (the old one stays): %w", err)
+			}
+			return nil
+		}
+		if len(rest) != 0 {
+			return fmt.Errorf("usage: apk-launcher arm64 [update]")
+		}
+		if st := s.Arm64Status(); st.Installed {
+			fmt.Printf("arm64emu %s from %s: %s\nin %s\n", st.Commit, st.Date, st.Subject, s.Arm64Dir())
+		} else {
+			fmt.Println("the ARM64 emulator is not set up: apk-launcher arm64 update")
+		}
+		return nil
+
+	case "set-arm64":
+		if len(rest) != 2 || (rest[1] != "on" && rest[1] != "off") {
+			return fmt.Errorf("usage: apk-launcher set-arm64 <name> on|off")
+		}
+		in, err := s.SetArm64(rest[0], rest[1] == "on")
+		if err != nil {
+			return err
+		}
+		if in.Arm64 {
+			fmt.Printf("%s runs in the ARM64 mode\n", in.Name)
+			if !s.Arm64Status().Installed {
+				fmt.Println("set the emulator up first: apk-launcher arm64 update")
+			}
+		} else {
+			fmt.Printf("%s runs normally\n", in.Name)
+		}
 		return nil
 
 	case "update-info":

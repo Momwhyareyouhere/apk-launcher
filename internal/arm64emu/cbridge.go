@@ -2,12 +2,14 @@
 
 package arm64emu
 
+// The emulator's folder comes from build-arm64.sh, in CGO_CFLAGS (-I<dir>)
+// and CGO_LDFLAGS (<dir>/libarm64emu.a): ../arm64emu, or $ARM64EMU.
+//
 // C helpers (cgo forbids C definitions in the file that exports Go functions,
 // so they live here; arm64emu.go has the exports).
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../../arm64emu
-#cgo LDFLAGS: ${SRCDIR}/../../../arm64emu/libarm64emu.a -lm -lpthread
+#cgo LDFLAGS: -lm -lpthread
 #include <stddef.h>
 #include <stdlib.h>
 #include "arm64emu.h"

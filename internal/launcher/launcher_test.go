@@ -241,3 +241,47 @@ func containsEnv(env []string, kv string) bool {
 	}
 	return false
 }
+
+func TestArm64Mode(t *testing.T) {
+	s := &Store{Root: filepath.Join(t.TempDir(), "instances")}
+	apkPath := filepath.Join(t.TempDir(), "roblox.apk")
+	os.WriteFile(apkPath, []byte("not really an apk"), 0o644)
+	roblox := &AppInfo{Package: robloxPackage, Runner: RunnerRbxrt, ABIs: []string{"x86_64", "arm64-v8a"}}
+	in, err := s.Create("roblox", apkPath, roblox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Arm64 {
+		t.Errorf("a Roblox with x86_64 libraries starts in the ARM64 mode")
+	}
+	armOnly := &AppInfo{Package: robloxPackage, Runner: RunnerRbxrt, ABIs: []string{"arm64-v8a"}}
+	if in2, _ := s.Create("roblox-arm", apkPath, armOnly); in2 == nil || !in2.Arm64 {
+		t.Errorf("an ARM64-only Roblox is not in the ARM64 mode")
+	}
+
+	// switching: only where there is a choice
+	t.Setenv("APK_LAUNCHER_RBXRT_ARM64", "")
+	if in, err = s.SetArm64("roblox", true); err != nil || !in.Arm64 {
+		t.Fatalf("SetArm64 on: %v", err)
+	}
+	if _, err := Command(in); !errors.Is(err, ErrArm64NotSetUp) {
+		t.Errorf("starting without the emulator: %v", err)
+	}
+	fake := filepath.Join(t.TempDir(), "rbxrt-arm64")
+	os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755)
+	t.Setenv("APK_LAUNCHER_RBXRT_ARM64", fake)
+	cmd, err := Command(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(cmd.Args[1:3], " "); got != "arm64 "+in.DataDir() {
+		t.Errorf("ARM64 start: %v", cmd.Args)
+	}
+	unity, _ := s.Create("game", apkPath, &AppInfo{Package: "x.y", Runner: RunnerUnityrt, ABIs: []string{"arm64-v8a"}})
+	if _, err := s.SetArm64(unity.Name, true); err == nil {
+		t.Errorf("a Unity game was switched to the ARM64 mode")
+	}
+	if in, _ = s.SetArm64("roblox", false); in.Arm64 {
+		t.Errorf("SetArm64 off did not stick")
+	}
+}

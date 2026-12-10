@@ -51,6 +51,9 @@ func isExecutable(p string) bool {
 // Command is how an instance is started: the runner and its arguments, run
 // in the instance's data folder.
 func Command(in *Instance) (*exec.Cmd, error) {
+	if in.Arm64 && in.App.Runner == RunnerRbxrt {
+		return arm64Command(in)
+	}
 	prog, err := FindRunner(in.App.Runner)
 	if err != nil {
 		return nil, err
@@ -71,11 +74,36 @@ func Command(in *Instance) (*exec.Cmd, error) {
 	default:
 		return nil, fmt.Errorf("%s: unknown runner %q", in.Name, in.App.Runner)
 	}
+	return finish(in, prog, args), nil
+}
+
+// arm64Command starts Roblox in the ARM64 mode: rbxrt-arm64, which the
+// launcher builds with its own arm64emu.
+func arm64Command(in *Instance) (*exec.Cmd, error) {
+	prog := arm64Runner(filepath.Dir(in.dir))
+	if p := os.Getenv("APK_LAUNCHER_RBXRT_ARM64"); p != "" {
+		prog = p
+	}
+	if !isExecutable(prog) {
+		return nil, ErrArm64NotSetUp
+	}
+	args := []string{"arm64", in.DataDir()}
+	if _, err := os.Stat(filepath.Join(in.DataDir(), "base.apk")); err != nil {
+		args = append(args, "--apk", in.AppPath())
+	}
+	cmd := finish(in, prog, args)
+	// emulated, starting takes minutes: rbxrt's checks for a hung start
+	// would end it too early; and it runs until its window is closed
+	cmd.Env = append(cmd.Env, "RBXRT_BOOT_WATCHDOG=900", "RBXRT_LAUNCH_HOLD_SECS=31536000")
+	return cmd, nil
+}
+
+func finish(in *Instance, prog string, args []string) *exec.Cmd {
 	cmd := exec.Command(prog, append(args, in.Args...)...)
 	cmd.Dir = in.DataDir()
 	// the game window's title: the instance's name (rbxrt and unityrt read it)
 	cmd.Env = append(append(os.Environ(), "APK_LAUNCHER_TITLE="+in.WindowTitle()), in.Env...)
-	return cmd, nil
+	return cmd
 }
 
 // Process is a started instance.

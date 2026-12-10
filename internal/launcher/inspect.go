@@ -141,6 +141,9 @@ func Inspect(p string) (*AppInfo, error) {
 	switch {
 	case info.Package == robloxPackage:
 		info.Runner = RunnerRbxrt
+		if !abis["x86_64"] && abis["arm64-v8a"] {
+			info.Note = "only ARM64 libraries: it runs in the ARM64 mode (the emulator, much more slowly)"
+		}
 	case len(unity) > 0:
 		info.Runner = RunnerUnityrt
 		if !unity["x86_64"] {

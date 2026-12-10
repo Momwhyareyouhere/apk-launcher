@@ -26,6 +26,8 @@ type Instance struct {
 	// variables ("KEY=value"); both may be empty.
 	Args []string `json:"args,omitempty"`
 	Env  []string `json:"env,omitempty"`
+	// Arm64 runs the app's ARM64 libraries in the emulator (see arm64.go).
+	Arm64 bool `json:"arm64,omitempty"`
 
 	dir string
 }
@@ -243,6 +245,7 @@ func (s *Store) Create(name, appPath string, info *AppInfo) (*Instance, error) {
 		return nil, fmt.Errorf("copying %s: %w", file, err)
 	}
 	in := &Instance{Name: name, App: *info, AppFile: file, Added: time.Now().UTC().Truncate(time.Second), dir: dir}
+	in.Arm64 = needsArm64(info) // an ARM-only Roblox runs only that way
 	if info.icon != nil {
 		writeIcon(info.icon, in.IconPath()) // without one the window shows a badge
 	}

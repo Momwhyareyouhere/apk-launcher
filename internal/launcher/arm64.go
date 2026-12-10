@@ -1,0 +1,203 @@
+package launcher
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// The ARM64 mode: apps whose native code is for ARM64 run in arm64emu, the
+// emulator. apk-launcher keeps its own copy of it, next to the instances:
+//
+//	<root>/../arm64/arm64emu/        a clone of the arm64emu repository
+//	<root>/../arm64/bin/rbxrt-arm64  rbxrt built with it (Roblox's ARM64 mode)
+//
+// Setting it up (and updating it) clones the newest arm64emu, builds it, and
+// builds the programs that contain it: rbxrt-arm64 from apk-launcher's
+// source, and dexvm from its source (dexvm runs an app's ARM64 libraries
+// through JNI). The old copy is replaced only once the new one has built.
+
+// Arm64Repo is where arm64emu comes from ($APK_LAUNCHER_ARM64EMU_REPO
+// overrides it).
+const Arm64Repo = "https://github.com/Momwhyareyouhere/arm64emu"
+
+// ErrArm64NotSetUp: the instance is in ARM64 mode, but the emulator is not
+// set up yet (SetupArm64 does that).
+var ErrArm64NotSetUp = errors.New("the ARM64 emulator is not set up yet")
+
+// Arm64Dir is the folder of the launcher's own arm64emu and its programs.
+func (s *Store) Arm64Dir() string { return arm64Dir(s.Root) }
+
+func arm64Dir(root string) string { return filepath.Join(filepath.Dir(root), "arm64") }
+
+func arm64Runner(root string) string { return filepath.Join(arm64Dir(root), "bin", "rbxrt-arm64") }
+
+// Arm64Status says whether the emulator is set up, and which version.
+type Arm64Status struct {
+	Installed bool
+	Commit    string // short commit id
+	Date      string // the commit's date (YYYY-MM-DD)
+	Subject   string // its first line
+}
+
+func (s *Store) Arm64Status() Arm64Status {
+	dir := filepath.Join(s.Arm64Dir(), "arm64emu")
+	st := Arm64Status{Installed: isExecutable(arm64Runner(s.Root))}
+	out, err := exec.Command("git", "-C", dir, "log", "-1", "--format=%h%n%cs%n%s").Output()
+	if err == nil {
+		lines := strings.SplitN(strings.TrimSpace(string(out)), "\n", 3)
+		if len(lines) == 3 {
+			st.Commit, st.Date, st.Subject = lines[0], lines[1], lines[2]
+		}
+	} else {
+		st.Installed = false
+	}
+	return st
+}
+
+// sourceDir finds a project's source: next to apk-launcher's program, or
+// one folder up ($APK_LAUNCHER_<NAME>_SRC overrides it). marker is a file
+// only that project has.
+func sourceDir(env, sibling, marker string) (string, error) {
+	if d := os.Getenv(env); d != "" {
+		if _, err := os.Stat(filepath.Join(d, marker)); err != nil {
+			return "", fmt.Errorf("%s=%s has no %s", env, d, marker)
+		}
+		return d, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	exe, _ = filepath.EvalSymlinks(exe)
+	dir := filepath.Dir(exe)
+	for _, d := range []string{dir, filepath.Join(dir, "..", sibling)} {
+		if _, err := os.Stat(filepath.Join(d, marker)); err == nil {
+			return filepath.Clean(d), nil
+		}
+	}
+	return "", fmt.Errorf("cannot find the %s source (set %s)", sibling, env)
+}
+
+// SetupArm64 sets up the emulator, or updates it to the newest version: it
+// clones arm64emu, builds it and the programs that contain it, and then
+// replaces the old copy. Progress goes to w. It takes a few minutes.
+func (s *Store) SetupArm64(w io.Writer) error {
+	base := s.Arm64Dir()
+	if err := os.MkdirAll(filepath.Join(base, "bin"), 0o755); err != nil {
+		return err
+	}
+	src, err := sourceDir("APK_LAUNCHER_SRC", "apk-launcher", "build-arm64.sh")
+	if err != nil {
+		return err
+	}
+	repo := Arm64Repo
+	if r := os.Getenv("APK_LAUNCHER_ARM64EMU_REPO"); r != "" {
+		repo = r
+	}
+	emu := filepath.Join(base, "arm64emu")
+	fresh := emu + ".new"
+	runner := arm64Runner(s.Root)
+	newRunner := runner + ".new"
+	os.RemoveAll(fresh)
+	os.Remove(newRunner)
+	ok := false
+	defer func() {
+		if !ok {
+			os.RemoveAll(fresh)
+			os.Remove(newRunner)
+		}
+	}()
+
+	run := func(step string, dir string, env []string, name string, args ...string) error {
+		fmt.Fprintf(w, "\n== %s\n", step)
+		cmd := exec.Command(name, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), env...)
+		cmd.Stdout, cmd.Stderr = w, w
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s: %w", step, err)
+		}
+		return nil
+	}
+	if err := run("downloading arm64emu", base, nil, "git", "clone", "--depth", "1", repo, fresh); err != nil {
+		return err
+	}
+	if err := run("building rbxrt-arm64 with it", src, []string{"ARM64EMU=" + fresh, "OUT=" + newRunner}, "sh", "./build-arm64.sh"); err != nil {
+		return err
+	}
+	// dexvm is optional: without its source the ARM64 mode of Roblox still works
+	dexvm, dexErr := sourceDir("APK_LAUNCHER_DEXVM_SRC", "dexvm", "jninames.h")
+	if dexErr == nil {
+		dexErr = run("building dexvm with it", dexvm, nil, "nice", "make", "-j2", "ARM64EMU="+fresh, "dexvm")
+	}
+
+	// the new copy works: it replaces the old one
+	fmt.Fprintf(w, "\n== replacing the old version\n")
+	if err := os.Rename(newRunner, runner); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(emu); err != nil {
+		return err
+	}
+	if err := os.Rename(fresh, emu); err != nil {
+		return err
+	}
+	ok = true
+	st := s.Arm64Status()
+	fmt.Fprintf(w, "arm64emu %s (%s) is set up\n", st.Commit, st.Date)
+	if dexErr != nil {
+		fmt.Fprintf(w, "(dexvm was not rebuilt: %v)\n", dexErr)
+	}
+	return nil
+}
+
+// SetArm64 turns an instance's ARM64 mode on or off. Only Roblox has one to
+// choose: dexvm runs ARM64 libraries by itself, and unityrt has none yet.
+func (s *Store) SetArm64(name string, on bool) (*Instance, error) {
+	in, err := s.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	if on && !CanArm64(in) {
+		switch in.App.Runner {
+		case RunnerDexvm:
+			return nil, fmt.Errorf("%s runs with dexvm, which uses the ARM64 emulator by itself when the app has ARM64 code", name)
+		case RunnerUnityrt:
+			return nil, fmt.Errorf("unityrt has no ARM64 mode yet: Unity games run only with x86_64 libraries")
+		default:
+			return nil, fmt.Errorf("%s has no ARM64 libraries", name)
+		}
+	}
+	in.Arm64 = on
+	return in, s.Save(in)
+}
+
+// CanArm64 says whether an instance can be switched to the ARM64 mode.
+func CanArm64(in *Instance) bool {
+	if in.App.Runner != RunnerRbxrt {
+		return false
+	}
+	for _, a := range in.App.ABIs {
+		if a == "arm64-v8a" {
+			return true
+		}
+	}
+	return false
+}
+
+// needsArm64 is true for an app that can only run in the ARM64 mode.
+func needsArm64(info *AppInfo) bool {
+	if info.Runner != RunnerRbxrt {
+		return false
+	}
+	has := map[string]bool{}
+	for _, a := range info.ABIs {
+		has[a] = true
+	}
+	return has["arm64-v8a"] && !has["x86_64"]
+}
