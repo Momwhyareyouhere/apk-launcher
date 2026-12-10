@@ -50,14 +50,19 @@ Games keep running when the window is closed.
 **ARM64 mode.** The launcher keeps its own copy of
 [arm64emu](https://github.com/Momwhyareyouhere/arm64emu) in
 `~/.local/share/apk-launcher/arm64/`. "Update" (the window's ARM64 button, or
-`apk-launcher arm64 update`) clones the newest arm64emu, builds it, and builds
-`rbxrt-arm64` and dexvm with it; the old copy is replaced only once the new one
-has built. An instance in the ARM64 mode (Roblox; an ARM64-only Roblox APK is
+`apk-launcher arm64 update`) downloads the newest
+[arm64emu release](https://github.com/Momwhyareyouhere/arm64emu/releases):
+`rbxrt-arm64` and dexvm with the emulator in them, ready built and checked
+against the release's SHA-256. It needs no compiler, so it works in the
+Flatpak and the AppImage alike; the old copy is replaced only once the new one
+is complete. An instance in the ARM64 mode (Roblox; an ARM64-only Roblox APK is
 switched on by itself) runs its ARM64 engine in the emulator: it works, but
 much more slowly. dexvm uses the emulator by itself for apps with ARM64
-libraries; unityrt has no ARM64 mode yet. Building needs this repository's
-source (for `build-arm64.sh`), Go, git and a C compiler. Each game window is titled
-after its instance.
+libraries; unityrt has no ARM64 mode yet. `apk-launcher arm64 build` instead
+clones arm64emu and builds it here (for working on it: needs this repository's
+source, Go, git and a C compiler). `packaging/arm64emu-release.sh` publishes a
+new arm64emu release with the programs. Each game window is titled after its
+instance.
 
 Instances live in `~/.local/share/apk-launcher/instances/<name>` (`app/` the
 APK, `data/` the app's files, `logs/`). The APK is hard-linked when it is on
@@ -92,8 +97,9 @@ install with `flatpak install --user APK_Launcher.flatpak` (Flatpak fetches
 the GNOME runtime it runs on from Flathub when it is missing). It packs the
 same programs as the AppImage. Its sandbox may use the network, the screen,
 sound and the GPU, read `~/Downloads` and use `~/.local/share/apk-launcher`,
-so it shows the same apps as the AppImage. A Flatpak cannot build programs:
-its ARM64 emulator gets newer with the Flatpak. `packaging/flatpak/publish.sh`
+so it shows the same apps as the AppImage. Its ARM64 Update downloads the
+newest arm64emu release like the AppImage's (`arm64 build` does not work in
+it: a Flatpak cannot build programs). `packaging/flatpak/publish.sh`
 adds a new build to the repository (signed, on GitHub Pages).
 
 Both packages come from `packaging/build.sh`, which builds every program so

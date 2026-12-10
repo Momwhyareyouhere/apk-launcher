@@ -28,8 +28,8 @@ const usage = `usage: apk-launcher [<command> ...]
   rename <name> <new-name>
   import <app> <folder> [name]             add an app with the data of an old runner folder
                                            (moved in), e.g. ~/rbxrt-instance
-  arm64 [update]                           show the ARM64 emulator's version, or set it
-                                           up / update it to the newest (clone + build)
+  arm64 [update | build]                   show the ARM64 emulator's version; update: download
+                                           the newest, ready built; build: clone and build it
   set-arm64 <name> on|off                  run an app in the ARM64 mode (Roblox)
   update-info <name>                       read the app's name and icon again
   clear-data <name>                        delete its data (saves, logins), keep the app
@@ -231,14 +231,18 @@ func run(args []string) error {
 		return nil
 
 	case "arm64":
-		if len(rest) == 1 && (rest[0] == "update" || rest[0] == "setup") {
-			if err := s.SetupArm64(os.Stdout); err != nil {
+		if len(rest) == 1 && (rest[0] == "update" || rest[0] == "setup" || rest[0] == "build") {
+			update := s.Arm64Download
+			if rest[0] == "build" {
+				update = s.BuildArm64
+			}
+			if err := update(os.Stdout); err != nil {
 				return fmt.Errorf("the ARM64 emulator was not updated (the old one stays): %w", err)
 			}
 			return nil
 		}
 		if len(rest) != 0 {
-			return fmt.Errorf("usage: apk-launcher arm64 [update]")
+			return fmt.Errorf("usage: apk-launcher arm64 [update | build]")
 		}
 		if st := s.Arm64Status(); st.Installed {
 			when := ""

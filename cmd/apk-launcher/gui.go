@@ -632,7 +632,7 @@ func (g *gui) showArm64(setupNow bool, then func()) {
 			scroll.ScrollToBottom()
 		}}
 		go func() {
-			err := g.store.SetupArm64(log)
+			err := g.store.Arm64Download(log)
 			fyne.Do(func() {
 				busy.Hide()
 				update.Enable()
@@ -653,8 +653,8 @@ func (g *gui) showArm64(setupNow bool, then func()) {
 	if !g.store.Arm64Status().Installed {
 		update.SetText("Set up")
 	}
-	note := widget.NewLabel("Update downloads the newest arm64emu from GitHub and builds it, with rbxrt-arm64 " +
-		"and dexvm. The old version is replaced only once the new one works.")
+	note := widget.NewLabel("Update downloads the newest arm64emu from GitHub, ready built, with rbxrt-arm64 " +
+		"and dexvm. The old version is replaced only once the new one is complete.")
 	note.Wrapping = fyne.TextWrapWord
 	note.Importance = widget.LowImportance
 	top := container.NewVBox(status, note, container.NewHBox(update), busy)

@@ -16,17 +16,19 @@ import (
 //	<root>/../arm64/arm64emu/        a clone of the arm64emu repository
 //	<root>/../arm64/bin/rbxrt-arm64  rbxrt built with it (Roblox's ARM64 mode)
 //
-// Setting it up (and updating it) clones the newest arm64emu, builds it, and
-// builds the programs that contain it: rbxrt-arm64 from apk-launcher's
-// source, and dexvm from its source (dexvm runs an app's ARM64 libraries
-// through JNI). The old copy is replaced only once the new one has built.
+// Setting it up (and updating it) downloads the programs that contain it,
+// ready built, from the newest arm64emu release (Arm64Download, arm64dl.go):
+// rbxrt-arm64 and dexvm (dexvm runs an app's ARM64 libraries through JNI).
+// BuildArm64 instead clones the newest arm64emu and builds them here, for
+// working on arm64emu itself. Either way the old copy is replaced only once
+// the new one is complete.
 
 // Arm64Repo is where arm64emu comes from ($APK_LAUNCHER_ARM64EMU_REPO
 // overrides it).
 const Arm64Repo = "https://github.com/Momwhyareyouhere/arm64emu"
 
 // ErrArm64NotSetUp: the instance is in ARM64 mode, but the emulator is not
-// set up yet (SetupArm64 does that).
+// set up yet (Arm64Download does that).
 // LauncherRepo is apk-launcher's own source, for building rbxrt-arm64 when
 // no source is at hand (an AppImage).
 const LauncherRepo = "https://github.com/Momwhyareyouhere/apk-launcher"
@@ -49,6 +51,9 @@ type Arm64Status struct {
 }
 
 func (s *Store) Arm64Status() Arm64Status {
+	if c, d, subj, ok := downloadedArm64Info(s.Root); ok && isExecutable(arm64Runner(s.Root)) {
+		return Arm64Status{Installed: true, Commit: c, Date: d, Subject: subj}
+	}
 	dir := filepath.Join(s.Arm64Dir(), "arm64emu")
 	st := Arm64Status{Installed: isExecutable(arm64Runner(s.Root))}
 	out, err := exec.Command("git", "-C", dir, "log", "-1", "--format=%h%n%cs%n%s").Output()
@@ -94,12 +99,13 @@ func sourceDir(env, sibling, marker string) (string, error) {
 	return "", fmt.Errorf("cannot find the %s source (set %s)", sibling, env)
 }
 
-// SetupArm64 sets up the emulator, or updates it to the newest version: it
-// clones arm64emu, builds it and the programs that contain it, and then
-// replaces the old copy. Progress goes to w. It takes a few minutes.
-func (s *Store) SetupArm64(w io.Writer) error {
+// BuildArm64 builds the emulator from the newest source: it clones
+// arm64emu, builds it and the programs that contain it, and then replaces the
+// old copy. Progress goes to w. It takes a few minutes, and needs git, Go,
+// make and a C compiler (Arm64Download needs none of them).
+func (s *Store) BuildArm64(w io.Writer) error {
 	if os.Getenv("FLATPAK_ID") != "" {
-		return fmt.Errorf("a Flatpak cannot build programs: its ARM64 emulator gets newer with the Flatpak's updates")
+		return fmt.Errorf("a Flatpak cannot build programs: use Update (apk-launcher arm64 update), which downloads them ready built")
 	}
 	base := s.Arm64Dir()
 	if err := os.MkdirAll(filepath.Join(base, "bin"), 0o755); err != nil {
@@ -164,8 +170,11 @@ func (s *Store) SetupArm64(w io.Writer) error {
 		dexErr = run("building dexvm with it", dexvm, nil, "nice", "make", "-j2", "ARM64EMU="+fresh, "dexvm")
 	}
 
-	// the new copy works: it replaces the old one
+	// the new copy works: it replaces the old one (a downloaded INFO would
+	// name the version it replaces)
 	fmt.Fprintf(w, "\n== replacing the old version\n")
+	os.Remove(filepath.Join(base, "bin", "INFO"))
+	os.Remove(filepath.Join(base, "bin", "dexvm"))
 	if err := os.Rename(newRunner, runner); err != nil {
 		return err
 	}

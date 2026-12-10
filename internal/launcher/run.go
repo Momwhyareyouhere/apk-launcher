@@ -58,6 +58,12 @@ func Command(in *Instance) (*exec.Cmd, error) {
 		return arm64Command(in)
 	}
 	prog, err := FindRunner(in.App.Runner)
+	if in.App.Runner == RunnerDexvm && os.Getenv("APK_LAUNCHER_DEXVM") == "" {
+		// dexvm contains the emulator too: an update brought a newer one
+		if p := downloadedDexvm(filepath.Dir(in.dir)); p != "" {
+			prog, err = p, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
