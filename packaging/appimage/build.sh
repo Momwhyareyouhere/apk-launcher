@@ -35,7 +35,7 @@ Name=APK Launcher
 Comment=Run Android apps and games on Linux
 Exec=apk-launcher
 Icon=apk-launcher
-Categories=Game;Utility;
+Categories=Game;
 Terminal=false
 DESKTOP
 cp "$APPDIR/apk-launcher.desktop" "$APPDIR/usr/share/applications/"

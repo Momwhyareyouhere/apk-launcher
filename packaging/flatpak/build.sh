@@ -41,7 +41,7 @@ Name=APK Launcher
 Comment=Run Android apps and games on Linux
 Exec=apk-launcher
 Icon=$ID
-Categories=Game;Utility;
+Categories=Game;
 Terminal=false
 DESKTOP
 cat > "$F/share/metainfo/$ID.metainfo.xml" <<XML

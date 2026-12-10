@@ -80,13 +80,21 @@ cairo and PulseAudio.
 
 ### Flatpak
 
+Install it from its repository (`flatpak update` then keeps it new):
+
+```
+flatpak remote-add --user apk-launcher https://momwhyareyouhere.github.io/apk-launcher-flatpak/apk-launcher.flatpakrepo
+flatpak install --user apk-launcher io.github.momwhyareyouhere.apklauncher
+```
+
 `packaging/flatpak/build.sh` builds `dist/APK_Launcher.flatpak`, a bundle to
 install with `flatpak install --user APK_Launcher.flatpak` (Flatpak fetches
 the GNOME runtime it runs on from Flathub when it is missing). It packs the
 same programs as the AppImage. Its sandbox may use the network, the screen,
 sound and the GPU, read `~/Downloads` and use `~/.local/share/apk-launcher`,
 so it shows the same apps as the AppImage. A Flatpak cannot build programs:
-its ARM64 emulator gets newer with the Flatpak.
+its ARM64 emulator gets newer with the Flatpak. `packaging/flatpak/publish.sh`
+adds a new build to the repository (signed, on GitHub Pages).
 
 Both packages come from `packaging/build.sh`, which builds every program so
 that it needs no glibc newer than 2.34 (`packaging/compat/glibc-compat.h`):
