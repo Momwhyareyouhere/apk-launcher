@@ -71,5 +71,5 @@ echo "== publishing"
 cd "$SITE"
 git add -A
 git commit -q -m "APK Launcher $(cat "$DIST/programs/VERSION" 2>/dev/null || date +%F)"
-git push -q
+git push -q -u origin HEAD
 echo "published: $URL/apk-launcher.flatpakrepo"
