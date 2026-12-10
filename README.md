@@ -78,6 +78,20 @@ dexvm). It needs the arm64emu and dexvm sources next to this repository and
 launcher's window closes. It uses the PC's own OpenGL, X11/Wayland, SDL2,
 cairo and PulseAudio.
 
+### Flatpak
+
+`packaging/flatpak/build.sh` builds `dist/APK_Launcher.flatpak`, a bundle to
+install with `flatpak install --user APK_Launcher.flatpak` (Flatpak fetches
+the GNOME runtime it runs on from Flathub when it is missing). It packs the
+same programs as the AppImage. Its sandbox may use the network, the screen,
+sound and the GPU, read `~/Downloads` and use `~/.local/share/apk-launcher`,
+so it shows the same apps as the AppImage. A Flatpak cannot build programs:
+its ARM64 emulator gets newer with the Flatpak.
+
+Both packages come from `packaging/build.sh`, which builds every program so
+that it needs no glibc newer than 2.34 (`packaging/compat/glibc-compat.h`):
+they run on older Linux systems too, not only on the newest.
+
 ## Unity games (unityrt)
 
 ```

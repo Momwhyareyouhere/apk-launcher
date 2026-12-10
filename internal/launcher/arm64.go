@@ -61,7 +61,11 @@ func (s *Store) Arm64Status() Arm64Status {
 		st.Installed = false
 	}
 	if !st.Installed && bundled("rbxrt-arm64") != "" {
-		st = Arm64Status{Installed: true, Commit: bundledArm64Version(), Subject: "the version this AppImage came with"}
+		from := "this AppImage"
+		if os.Getenv("FLATPAK_ID") != "" {
+			from = "this Flatpak"
+		}
+		st = Arm64Status{Installed: true, Commit: bundledArm64Version(), Subject: "the version " + from + " came with"}
 	}
 	return st
 }
@@ -94,6 +98,9 @@ func sourceDir(env, sibling, marker string) (string, error) {
 // clones arm64emu, builds it and the programs that contain it, and then
 // replaces the old copy. Progress goes to w. It takes a few minutes.
 func (s *Store) SetupArm64(w io.Writer) error {
+	if os.Getenv("FLATPAK_ID") != "" {
+		return fmt.Errorf("a Flatpak cannot build programs: its ARM64 emulator gets newer with the Flatpak's updates")
+	}
 	base := s.Arm64Dir()
 	if err := os.MkdirAll(filepath.Join(base, "bin"), 0o755); err != nil {
 		return err

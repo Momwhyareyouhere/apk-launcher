@@ -74,7 +74,10 @@ func DefaultRoot() (string, error) {
 	if h := os.Getenv("APK_LAUNCHER_HOME"); h != "" {
 		return filepath.Join(h, "instances"), nil
 	}
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+	// in a Flatpak, XDG_DATA_HOME is the app's own ~/.var/app folder: the
+	// Flatpak uses ~/.local/share/apk-launcher instead (it may), so it has the
+	// same apps as the AppImage or a build of the source
+	if d := os.Getenv("XDG_DATA_HOME"); d != "" && os.Getenv("FLATPAK_ID") == "" {
 		return filepath.Join(d, "apk-launcher", "instances"), nil
 	}
 	home, err := os.UserHomeDir()

@@ -61,12 +61,31 @@ func (s *Store) InstallBundled() error {
 	return nil
 }
 
-// bundled is the copied program name, or "" when there is none.
-func bundled(name string) string {
-	if runtimeDir == "" {
+// packagedDir is where a packaged build's programs are: the AppImage's copy,
+// or the folder of apk-launcher itself when a VERSION file is next to it (a
+// Flatpak's /app/bin, which stays while games run). "" for a source build.
+func packagedDir() string {
+	if runtimeDir != "" {
+		return runtimeDir
+	}
+	exe, err := os.Executable()
+	if err != nil {
 		return ""
 	}
-	p := filepath.Join(runtimeDir, name)
+	dir := filepath.Dir(exe)
+	if _, err := os.Stat(filepath.Join(dir, "VERSION")); err != nil {
+		return ""
+	}
+	return dir
+}
+
+// bundled is the packaged program name, or "" when there is none.
+func bundled(name string) string {
+	dir := packagedDir()
+	if dir == "" {
+		return ""
+	}
+	p := filepath.Join(dir, name)
 	if isExecutable(p) {
 		return p
 	}
@@ -75,9 +94,10 @@ func bundled(name string) string {
 
 // bundledArm64Version is the arm64emu commit an AppImage was built with.
 func bundledArm64Version() string {
-	if runtimeDir == "" {
+	dir := packagedDir()
+	if dir == "" {
 		return ""
 	}
-	b, _ := os.ReadFile(filepath.Join(runtimeDir, "ARM64EMU_VERSION"))
+	b, _ := os.ReadFile(filepath.Join(dir, "ARM64EMU_VERSION"))
 	return string(bytes.TrimSpace(b))
 }
