@@ -46,6 +46,7 @@ type gui struct {
 	cards    map[string]*card
 	started  map[string]*launcher.Process // started from this window
 	stopping map[string]bool              // Stop pressed: its end is no crash
+	updated  map[string]bool              // name and icon read again this session
 }
 
 type card struct {
@@ -63,6 +64,7 @@ func runGUI(s *launcher.Store) error {
 		cards:    map[string]*card{},
 		started:  map[string]*launcher.Process{},
 		stopping: map[string]bool{},
+		updated:  map[string]bool{},
 	}
 	g.build()
 	g.refresh()
@@ -122,8 +124,21 @@ func (g *gui) refresh() {
 	g.cards = map[string]*card{}
 	g.mu.Unlock()
 	g.grid.Objects = nil
+	var old []string
 	for _, in := range list {
 		g.grid.Add(g.newCard(in))
+		if in.App.Label == "" && !g.updated[in.Name] {
+			g.updated[in.Name] = true
+			old = append(old, in.Name)
+		}
+	}
+	if len(old) > 0 { // added before apps had names and icons
+		go func() {
+			for _, n := range old {
+				g.store.UpdateInfo(n)
+			}
+			fyne.Do(g.refresh)
+		}()
 	}
 	g.grid.Refresh()
 	if len(list) == 0 {
@@ -142,6 +157,12 @@ var runnerColors = map[launcher.Runner]color.NRGBA{
 }
 
 func badge(in *launcher.Instance) fyne.CanvasObject {
+	size := fyne.NewSize(64, 64)
+	if _, err := os.Stat(in.IconPath()); err == nil {
+		img := canvas.NewImageFromFile(in.IconPath())
+		img.FillMode = canvas.ImageFillContain
+		return container.NewCenter(container.NewGridWrap(size, img))
+	}
 	c, ok := runnerColors[in.App.Runner]
 	if !ok {
 		c = color.NRGBA{0x75, 0x75, 0x75, 0xff}
@@ -152,7 +173,6 @@ func badge(in *launcher.Instance) fyne.CanvasObject {
 	text.TextSize = 28
 	text.TextStyle.Bold = true
 	text.Alignment = fyne.TextAlignCenter
-	size := fyne.NewSize(64, 64)
 	box := container.NewStack(circle, container.NewCenter(text))
 	return container.NewCenter(container.NewGridWrap(size, box))
 }
@@ -166,13 +186,18 @@ func firstLetter(s string) string {
 
 func (g *gui) newCard(in *launcher.Instance) fyne.CanvasObject {
 	c := &card{inst: in}
-	name := widget.NewLabelWithStyle(in.Name, fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
+	// the app's own name, and below it the instance's when that is another
+	name := widget.NewLabelWithStyle(in.Title(), fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 	name.Truncation = fyne.TextTruncateEllipsis
-	sub := in.App.VersionName
-	if sub != "" {
-		sub += " · "
+	var parts []string
+	if !strings.EqualFold(in.Name, in.Title()) {
+		parts = append(parts, in.Name)
 	}
-	sub += string(in.App.Runner)
+	if in.App.VersionName != "" {
+		parts = append(parts, in.App.VersionName)
+	}
+	parts = append(parts, string(in.App.Runner))
+	sub := strings.Join(parts, " · ")
 	detail := widget.NewLabel(sub)
 	detail.Alignment = fyne.TextAlignCenter
 	detail.Truncation = fyne.TextTruncateEllipsis

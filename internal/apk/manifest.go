@@ -62,6 +62,7 @@ type ManifestAttr struct {
 	ResID uint32
 	Type  uint8
 	Int   int64
+	Data  uint32 // the raw value: for a reference (type 0x01), the resource id
 }
 
 type stringPool struct {
@@ -173,12 +174,15 @@ func decodeUTF8String(b []byte) string {
 	if len(b) == 0 {
 		return ""
 	}
-	u8len, i := decodeLength(b, 0)
-	_, i2 := decodeLength(b, i)
-	if u8len < 0 || i2 < 0 {
+	// first the length in UTF-16 units, then the length in UTF-8 bytes
+	_, i := decodeLength(b, 0)
+	if i < 0 {
 		return ""
 	}
-	i += i2
+	u8len, i := decodeLength(b, i)
+	if u8len < 0 || i < 0 {
+		return ""
+	}
 	end := i + u8len
 	if end > len(b) {
 		end = len(b)
@@ -284,6 +288,7 @@ func parseStartElement(b []byte, pool *stringPool, resIDs []uint32) (ManifestEle
 			a.Value = a.Raw
 		}
 		a.Type = dtype
+		a.Data = ddata
 		switch dtype {
 		case typeString:
 			a.Value = pool.at(ddata)

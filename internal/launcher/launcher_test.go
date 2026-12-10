@@ -100,6 +100,23 @@ func TestStore(t *testing.T) {
 		t.Errorf("instance folder after ClearData: %v", ents)
 	}
 
+	// importing an old data folder moves it in, only into empty data
+	old := filepath.Join(t.TempDir(), "old-instance")
+	os.MkdirAll(filepath.Join(old, "files"), 0o755)
+	os.WriteFile(filepath.Join(old, "files", "progress"), []byte("12 stars"), 0o644)
+	if err := s.ImportData("game", old); err == nil {
+		t.Errorf("ImportData into an instance with data worked")
+	}
+	if err := s.ImportData("game-alt", old); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(c.DataDir(), "files", "progress")); string(b) != "12 stars" {
+		t.Errorf("imported data: %q", b)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Errorf("the old folder is still there after the move")
+	}
+
 	if err := s.Rename("game-alt", "second"); err != nil {
 		t.Fatal(err)
 	}

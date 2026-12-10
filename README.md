@@ -34,10 +34,13 @@ go build -o apk-launcher ./cmd/apk-launcher
 ./apk-launcher stop vector
 ./apk-launcher log vector                       # the output of its last run
 ./apk-launcher clear-data vector                # delete its saves and logins, keep the app
+./apk-launcher import roblox.apk ~/rbxrt-instance   # add an app with an old runner folder's data
+./apk-launcher update-info vector               # read the app's name and icon again
 ./apk-launcher                                  # no command: the launcher's window
 ```
 
-The window (built with [Fyne](https://fyne.io)) shows a card per app with
+The window (built with [Fyne](https://fyne.io)) shows a card per app, with the
+app's own name and icon (read from its resources.arsc), and
 Play/Stop, and a menu with Info, Show log, Open folder, Clone, Rename, Clear data
 and Remove. Add apps with "Add app" or by dropping the file onto the window.
 Games keep running when the window is closed. Each game window is titled

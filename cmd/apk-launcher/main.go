@@ -26,6 +26,9 @@ const usage = `usage: apk-launcher [<command> ...]
   stop <name>                              end a running instance
   clone <name> <new-name>                  a copy with its own data (a second account)
   rename <name> <new-name>
+  import <app> <folder> [name]             add an app with the data of an old runner folder
+                                           (moved in), e.g. ~/rbxrt-instance
+  update-info <name>                       read the app's name and icon again
   clear-data <name>                        delete its data (saves, logins), keep the app
   remove <name>                            delete it with all its data
   log <name>                               the output of its last run
@@ -193,6 +196,36 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Printf("%s is now %s\n", rest[0], rest[1])
+		return nil
+
+	case "import":
+		if len(rest) < 2 || len(rest) > 3 {
+			return fmt.Errorf("usage: apk-launcher import <app> <folder> [name]")
+		}
+		name := ""
+		if len(rest) == 3 {
+			name = rest[2]
+		}
+		in, err := s.Add(rest[0], name)
+		if err != nil {
+			return err
+		}
+		if err := s.ImportData(in.Name, rest[1]); err != nil {
+			s.Remove(in.Name)
+			return err
+		}
+		fmt.Printf("added %s (%s) with the data from %s\n", in.Name, in.Title(), rest[1])
+		return nil
+
+	case "update-info":
+		if err := need(1, "<name>"); err != nil {
+			return err
+		}
+		in, err := s.UpdateInfo(rest[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s is %s %s\n", in.Name, in.Title(), in.App.VersionName)
 		return nil
 
 	case "clear-data":

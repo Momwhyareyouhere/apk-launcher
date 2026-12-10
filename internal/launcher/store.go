@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -40,6 +41,10 @@ func (in *Instance) DataDir() string { return filepath.Join(in.dir, "data") }
 
 // LogPath is the output of the last run (the one before is last.log.1).
 func (in *Instance) LogPath() string { return filepath.Join(in.dir, "logs", "last.log") }
+
+// IconPath is the app's icon (a PNG); it is missing when the app has none
+// that can be drawn.
+func (in *Instance) IconPath() string { return filepath.Join(in.dir, "icon.png") }
 
 // Title is what to call the instance's app: its label, else its package.
 func (in *Instance) Title() string {
@@ -238,6 +243,9 @@ func (s *Store) Create(name, appPath string, info *AppInfo) (*Instance, error) {
 		return nil, fmt.Errorf("copying %s: %w", file, err)
 	}
 	in := &Instance{Name: name, App: *info, AppFile: file, Added: time.Now().UTC().Truncate(time.Second), dir: dir}
+	if info.icon != nil {
+		writeIcon(info.icon, in.IconPath()) // without one the window shows a badge
+	}
 	if err := s.Save(in); err != nil {
 		return nil, err
 	}
@@ -278,6 +286,7 @@ func (s *Store) Clone(name, newName string) (*Instance, error) {
 	if err := linkOrCopy(src.AppPath(), filepath.Join(dst, "app", src.AppFile)); err != nil {
 		return nil, err
 	}
+	copyFile(src.IconPath(), filepath.Join(dst, "icon.png")) // there may be none
 	if err := copyTree(src.DataDir(), filepath.Join(dst, "data")); err != nil {
 		return nil, fmt.Errorf("copying the data: %w", err)
 	}
@@ -313,6 +322,61 @@ func (s *Store) Rename(name, newName string) error {
 	}
 	in.Name, in.dir = newName, s.path(newName)
 	return s.Save(in)
+}
+
+// UpdateInfo reads the instance's app again: its name, icon and runner, for
+// instances added by an older apk-launcher. Its data is left alone.
+func (s *Store) UpdateInfo(name string) (*Instance, error) {
+	in, err := s.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	info, err := Inspect(in.AppPath())
+	if err != nil {
+		return nil, err
+	}
+	in.App = *info
+	if info.icon != nil {
+		if err := writeIcon(info.icon, in.IconPath()); err != nil {
+			return nil, err
+		}
+	}
+	return in, s.Save(in)
+}
+
+// ImportData moves an existing data folder (from running a runner by hand,
+// such as ~/rbxrt-instance) into an instance whose data is still empty. It
+// is moved, not copied, so it has to be on the same disk.
+func (s *Store) ImportData(name, src string) error {
+	in, err := s.Get(name)
+	if err != nil {
+		return err
+	}
+	if Running(in) {
+		return fmt.Errorf("%s is running: stop it first", name)
+	}
+	st, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return fmt.Errorf("%s is not a folder", src)
+	}
+	if ents, err := os.ReadDir(in.DataDir()); err == nil && len(ents) > 0 {
+		return fmt.Errorf("%s has data already", name)
+	}
+	if err := os.Remove(in.DataDir()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(src, in.DataDir()); err != nil {
+		os.Mkdir(in.DataDir(), 0o755)
+		var le *os.LinkError
+		if errors.As(err, &le) && errors.Is(le.Err, syscall.EXDEV) {
+			return fmt.Errorf("%s is on another disk than the instances: move it next to them first", src)
+		}
+		return err
+	}
+	return nil
 }
 
 // ClearData deletes an instance's data (saves, logins, settings, the

@@ -16,6 +16,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path"
@@ -39,12 +40,14 @@ type AppInfo struct {
 	Package     string   `json:"package"`
 	VersionName string   `json:"versionName,omitempty"`
 	VersionCode int64    `json:"versionCode,omitempty"`
-	Label       string   `json:"label,omitempty"` // only when the manifest has it as plain text
+	Label       string   `json:"label,omitempty"` // the name a phone shows under the icon
 	Bundle      bool     `json:"bundle,omitempty"`
 	ABIs        []string `json:"abis,omitempty"` // processors its native code is for
 	Runner      Runner   `json:"runner"`
 	// Note says what may not work, for the user ("only ARM code" ...).
 	Note string `json:"note,omitempty"`
+
+	icon image.Image // the app's icon, saved as icon.png when it is added
 }
 
 // robloxPackage is the Roblox client's package: rbxrt runs it (and checks its
@@ -77,10 +80,6 @@ func Inspect(p string) (*AppInfo, error) {
 	defer f.Close()
 
 	// the APKs to look at: the file itself, or a bundle's base.apk and splits
-	type part struct {
-		name string
-		zr   *zip.Reader
-	}
 	var parts []part
 	bundle := false
 	if findEntry(&z.Reader, "AndroidManifest.xml") != nil {
@@ -115,7 +114,7 @@ func Inspect(p string) (*AppInfo, error) {
 		return nil, fmt.Errorf("reading the manifest: %w", err)
 	}
 	info := &AppInfo{Package: m.Package, VersionName: m.VersionName, VersionCode: m.VersionCode, Bundle: bundle}
-	info.Label = plainLabel(m)
+	info.Label, info.icon = appIdentity(parts, m)
 
 	// native libraries, per processor: lib/<abi>/<name>.so in any part
 	abis := map[string]bool{}
@@ -156,22 +155,6 @@ func Inspect(p string) (*AppInfo, error) {
 		}
 	}
 	return info, nil
-}
-
-// plainLabel is the application's android:label when it is written out in
-// the manifest; a reference to a string resource (the usual case) gives "".
-func plainLabel(m *apk.Manifest) string {
-	for _, e := range m.Elements {
-		if e.Name != "application" {
-			continue
-		}
-		for _, a := range e.Attrs {
-			if a.Name == "label" && a.Type == 0x03 && !strings.HasPrefix(a.Value, "@") {
-				return a.Value
-			}
-		}
-	}
-	return ""
 }
 
 func findEntry(z *zip.Reader, name string) *zip.File {
