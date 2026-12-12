@@ -2,6 +2,8 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 )
@@ -28,6 +30,24 @@ func TestDeviceID(t *testing.T) {
 			t.Fatalf("nekkiID %q is not 16 digits", n)
 		} else if _, err := strconv.ParseUint(n, 16, 64); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// A save from version 0.1.2 is encrypted with the ids of that version.
+func TestOldSavesKeepTheirID(t *testing.T) {
+	dir := t.TempDir()
+	// empty folders are no save: unityrt makes them before it asks for the id
+	os.MkdirAll(filepath.Join(dir, "external"), 0o755)
+	if id, err := deviceID(dir); err != nil || id == oldID {
+		t.Fatalf("a new folder got the old id (%v)", err)
+	}
+	os.Remove(filepath.Join(dir, "device_id"))
+	os.MkdirAll(filepath.Join(dir, "external", "gamedata"), 0o755)
+	for range 2 {
+		id, err := deviceID(dir)
+		if err != nil || androidID(id) != "756e697479727430" || nekkiID(id) != "1311768467294899" {
+			t.Fatalf("old folder: %s %s (%v)", androidID(id), nekkiID(id), err)
 		}
 	}
 }
