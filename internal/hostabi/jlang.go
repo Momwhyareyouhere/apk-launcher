@@ -91,7 +91,7 @@ func jlangInstance(obj uintptr, m jniMember) (uintptr, bool) {
 		return v, ok
 	}
 	switch m.name {
-	case "booleanValue", "byteValue", "shortValue", "charValue", "intValue", "longValue":
+	case "booleanValue", "byteValue", "shortValue", "charValue", "intValue", "longValue", "floatValue", "doubleValue":
 		v, ok := jlang.boxed[obj]
 		return v, ok
 	}

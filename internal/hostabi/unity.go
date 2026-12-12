@@ -40,8 +40,22 @@ var hostLibcOnce sync.Once
 // functions and zlib to the host's own libraries. Call it before loading.
 func UseHostLibc() {
 	hostLibcOnce.Do(func() {
+		// dlsym, not libcSymbol: for functions glibc has in several versions
+		// (IFUNCs: strcasestr, wmemset, fmaf ...) the symbol table has the
+		// address of the code that picks one, not of the function. The maths
+		// ones are in libm.
+		libc, libm := hostDlopen("libc.so.6", rtldNow), hostDlopen("libm.so.6", rtldNow)
 		for _, n := range hostPureLibc {
-			if a := libcSymbol(n); a != 0 {
+			a := uintptr(0)
+			for _, lib := range []uintptr{libc, libm} {
+				if a == 0 && lib != 0 {
+					a = hostDlsym(lib, n)
+				}
+			}
+			if a == 0 {
+				a = libcSymbol(n)
+			}
+			if a != 0 {
 				RegisterRawSymbol(n, a)
 			}
 		}

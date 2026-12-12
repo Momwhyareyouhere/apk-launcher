@@ -53,6 +53,33 @@ func seedServices() {
 		return 0
 	})
 
+	// Google Play Billing, used by Unity's own purchasing package: the client
+	// is built, but connecting says BILLING_UNAVAILABLE (3), as on a phone
+	// without the Play Store. A null builder made the game's start-up throw.
+	const bc = "com/android/billingclient/api/"
+	billing := hostabi.NewFakeObject(bc + "BillingClient")
+	builder := hostabi.NewFakeObject(bc + "BillingClient$Builder")
+	call(bc+"BillingClient", "newBuilder", func(uintptr, string, [3]uintptr) uintptr { return builder })
+	for _, m := range []string{"setListener", "enablePendingPurchases", "enableAlternativeBilling",
+		"enableUserChoiceBilling", "enableAutoServiceReconnection"} {
+		call(bc+"BillingClient$Builder", m, self)
+	}
+	call(bc+"BillingClient$Builder", "build", func(uintptr, string, [3]uintptr) uintptr { return billing })
+	unavailable := hostabi.NewFakeObject(bc + "BillingResult")
+	hostabi.SetObjectMethodResult(unavailable, "getResponseCode", 3)
+	hostabi.SetObjectMethodResult(unavailable, "getDebugMessage", hostabi.NewJavaString("no Play Store on this PC"))
+	call(bc+"BillingClient", "isReady", func(uintptr, string, [3]uintptr) uintptr { return 0 })
+	call(bc+"BillingClient", "getConnectionState", func(uintptr, string, [3]uintptr) uintptr { return 0 }) // DISCONNECTED
+	call(bc+"BillingClient", "endConnection", func(uintptr, string, [3]uintptr) uintptr { return 0 })
+	call(bc+"BillingClient", "startConnection", func(_ uintptr, _ string, a [3]uintptr) uintptr {
+		listener := a[0]
+		world.main.post(0, func() {
+			invokeProxy(listener, bc+"BillingClientStateListener", "onBillingSetupFinished",
+				"(Lcom/android/billingclient/api/BillingResult;)V", []uintptr{unavailable})
+		})
+		return 0
+	})
+
 	// Google Play Games sign-in: answered at once with "sign-in required"
 	// (CommonStatusCodes.SIGN_IN_REQUIRED = 4), as for a player who is not
 	// signed in, instead of the game waiting for its timeout.

@@ -10,7 +10,7 @@ needs. It has a runner for each kind of app:
 | Runner | Runs | Status |
 |---|---|---|
 | `rbxrt` | the Android version of Roblox | the app, sign-in and games work |
-| `unityrt` | Unity games (il2cpp, x86_64) | Vector boots, levels run with sound; its menu still has problems |
+| `unityrt` | Unity games (il2cpp, x86_64) | Vector: menu, tutorial and levels work, with sound |
 
 It does not run every APK. An app needs x86_64 native code (or arm64 code
 through [arm64emu](https://github.com/Momwhyareyouhere/arm64emu), still too slow
@@ -117,6 +117,16 @@ The game's files are unpacked into `~/unityrt-instance/<package>`. The mouse is
 your finger (drag to swipe), and Escape is the Back button. Unity games ask the
 Java side for a lot; when one stops early, the log names the Java class or
 method it was missing.
+
+What a game saves with Unity's PlayerPrefs is in `shared_prefs/` in its folder.
+For finding out why a game waits, unityrt has test switches:
+
+| Variable | What it does |
+|---|---|
+| `UNITYRT_SHOT=100,600` | saves those frames as pictures, in `UNITYRT_SHOT_DIR` |
+| `UNITYRT_TAP="900:640,360;1200:900,400>300,400"` | taps, or swipes, at those frames |
+| `UNITYRT_NO_INPUT=1` | ignores the real mouse and keyboard |
+| `UNITYRT_INSPECT="1500:Lobby"` | prints the C# classes matching `Lobby` and their live objects at frame 1500 (more in `cmd/unityrt/inspect.go`) |
 
 ## Roblox (rbxrt)
 
@@ -272,8 +282,8 @@ checks it before every start. No Roblox code is included in this repository.
 - [ ] ARM64 engine through arm64emu (boots and draws; far too slow to play)
 - [ ] Launcher, multiple instances, Flatpak/AppImage packages
 - [x] Unity games: engine, il2cpp game code, graphics, touch, sound
-- [x] Vector: sign-in to Nekki's server, levels run
-- [ ] Vector: the lobby's Play button (two screens drawn at once)
+- [x] Vector: sign-in to Nekki's server, the lobby, the tutorial, levels run
+- [x] Saved settings of Unity games (PlayerPrefs)
 - [ ] Unity video playback (MediaCodec)
 
 Progress notes are in [milestone.md](milestone.md); how it all works is in

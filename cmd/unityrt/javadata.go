@@ -104,7 +104,7 @@ func seedJava(dir, libDir, apk, pkg string) {
 // seedReflection answers com.unity3d.player.ReflectionHelper, the Java side of
 // C#'s AndroidJavaObject: it looks methods and fields up by name and
 // signature, and JNI's FromReflectedMethod/Field turn the results into ids.
-func seedReflection() {
+func seedReflection(device uint64) {
 	const rh = "com/unity3d/player/ReflectionHelper"
 	className := func(cls uintptr) string { return hostabi.ClassName(cls) }
 	call := hostabi.SetFakeMethodCallFunc
@@ -138,13 +138,13 @@ func seedReflection() {
 		return hostabi.FindClassHandle(strings.ReplaceAll(name, ".", "/"))
 	})
 
-	// Settings.Secure.getString(resolver, "android_id"): a fixed made-up id
+	// Settings.Secure.getString(resolver, "android_id"): made up for this install (deviceid.go)
 	for _, c := range []string{activityClass, "android/content/Context"} {
 		hostabi.SetFakeMethodResult(c, "getContentResolver", hostabi.NewFakeObject("android/content/ContentResolver"))
 	}
 	call("android/provider/Settings$Secure", "getString", func(_ uintptr, _ string, a [3]uintptr) uintptr {
 		if key, _ := hostabi.JavaStringValue(a[1]); key == "android_id" {
-			return hostabi.NewJavaString("756e697479727430") // "unityrt0" in hex
+			return hostabi.NewJavaString(androidID(device))
 		}
 		return 0
 	})
@@ -152,12 +152,12 @@ func seedReflection() {
 }
 
 // seedNekki answers the game's own Java plugin (com.nekki.unityplugins).
-func seedNekki() {
+func seedNekki(device uint64) {
 	const pkg = "com/nekki/unityplugins/"
 	call := hostabi.SetFakeMethodCallFunc
-	// IdHelperUnityApi.GetFullID(salt): a stable made-up device id
+	// IdHelperUnityApi.GetFullID(salt): this install's made-up device id
 	call(pkg+"IdHelperUnityApi", "GetFullID", func(uintptr, string, [3]uintptr) uintptr {
-		return hostabi.NewJavaString("1311768467294899") // parsed as a UInt64 (decimal or hex)
+		return hostabi.NewJavaString(nekkiID(device)) // parsed as a UInt64 (decimal or hex)
 	})
 	call(pkg+"NekkiAndroidThreadingTools", "getCurrentThreadPriority", func(uintptr, string, [3]uintptr) uintptr { return 0 })
 	call(pkg+"NekkiAndroidThreadingTools", "setCurrentThreadName", func(uintptr, string, [3]uintptr) uintptr { return 0 })

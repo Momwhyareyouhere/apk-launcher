@@ -113,8 +113,12 @@ func run(args []string) error {
 		seedFMOD()
 		seedLoopers()
 		seedShots()
-		seedReflection()
-		seedNekki()
+		device, err := deviceID(dir)
+		if err != nil {
+			return fmt.Errorf("the install's device id: %w", err)
+		}
+		seedReflection(device)
+		seedNekki(device)
 		seedGoogle()
 		seedPackageManager(apkPath)
 		seedLocale()
@@ -123,6 +127,7 @@ func run(args []string) error {
 		seedInputDevices()
 		seedTLS()
 		seedServices()
+		seedPrefs(dir, apkPackage(apkPath))
 		// il2cpp's Boehm GC pauses every thread with a signal (30) before it
 		// collects, and waits for each to answer; this runtime cannot deliver
 		// signals to guest threads yet, so the first collection would hang the
@@ -417,11 +422,13 @@ func playUnity(seconds int) error {
 		}
 	}
 	taps := parseTaps(os.Getenv("UNITYRT_TAP"))
+	inspect := newInspector()
 	start := time.Now()
 	frames := 0
 	for seconds == 0 || time.Since(start) < time.Duration(seconds)*time.Second {
 		pumpInput(injectEvent)
 		scriptedInput(taps, frames, injectEvent)
+		inspect.run(frames)
 		ok := hostabi.CallGuestInt3(render, env, player, 0) & 0xff
 		frames++
 		if frames == 1 || frames%300 == 0 {

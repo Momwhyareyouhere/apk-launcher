@@ -2,6 +2,7 @@ package hostabi
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"sort"
 	"sync"
@@ -309,18 +310,25 @@ func jniNewStringFromUTF(s string) uintptr {
 	return h
 }
 
-// jniNewStringFromUTF16 converts a jchar array to a byte slice (BMP only, which
-// is all the runtime needs today).
-func jniNewStringFromUTF16(p uintptr, n int) uintptr {
-	b := make([]byte, 0, n+1)
-	for i := 0; i < n; i++ {
-		u := *(*uint16)(unsafe.Pointer(p + uintptr(i)*2))
-		if u < 0x80 {
-			b = append(b, byte(u))
-		} else {
-			b = append(b, '?')
-		}
+// newStringObject is new String(...): a string like any other, not an object
+// with no text in it. Unity's engine makes every text it hands to Java this
+// way, as new String(bytes, "UTF-8").
+func newStringObject(sig string, args [3]uintptr) (uintptr, bool) {
+	switch sig {
+	case "()V":
+		return jniNewStringFromUTF(""), true
+	case "([B)V", "([BLjava/lang/String;)V", "([BLjava/nio/charset/Charset;)V":
+		return jniNewStringFromUTF(string(ByteArrayBytes(args[0]))), true
+	case "(Ljava/lang/String;)V":
+		s, ok := JavaStringValue(args[0])
+		return jniNewStringFromUTF(s), ok
 	}
+	return 0, false
+}
+
+// jniNewStringFromUTF16 makes a string of a jchar array.
+func jniNewStringFromUTF16(p uintptr, n int) uintptr {
+	b := []byte(string(utf16.Decode(unsafe.Slice((*uint16)(unsafe.Pointer(p)), n))))
 	b = append(b, 0)
 	jniMu.Lock()
 	h := jniStringNext
@@ -466,7 +474,7 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 	switch {
 	case id >= 34 && id <= 63: // Call<Type>Method[V/A]
 		form := (id - 34) % 3
-		return jniCallInstance(id, a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, a3, a4, a5))
+		return jniCallInstance(id, a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, jniMethodIds[a2].sig, a3, a4, a5))
 	case id >= 95 && id <= 112: // Get<Type>Field 95..103, Set<Type>Field 104..112
 		// The JNI table lists the nine getters (Object, Boolean, Byte, Char,
 		// Short, Int, Long, Float, Double) and then the nine setters. An
@@ -480,7 +488,7 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 		return 0
 	case id >= 114 && id <= 143: // CallStatic<Type>Method[V/A]
 		form := (id - 114) % 3
-		return jniCallStatic(a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, a3, a4, a5))
+		return jniCallStatic(a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, jniMethodIds[a2].sig, a3, a4, a5))
 	case id >= 145 && id <= 162: // GetStatic<Type>Field 145..153, SetStatic 154..162
 		if id <= 153 {
 			return jniGetStaticFieldValue(a1, a2)
@@ -521,9 +529,15 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 		// The engine constructs Java objects of its own (bundles, params):
 		// mint one of the requested class so its field reads resolve, and
 		// keep the constructor's arguments for objects with behaviour.
+		if id != jniAllocObject && jniClassName(a1) == "java/lang/String" {
+			sig := jniMethodIds[a2].sig
+			if s, ok := newStringObject(sig, jniCallArgs(id-jniNewObject, sig, a3, a4, a5)); ok {
+				return s
+			}
+		}
 		obj := NewFakeObject(jniClassName(a1))
 		if id != jniAllocObject {
-			args := jniCallArgs(id-jniNewObject, a3, a4, a5)
+			args := jniCallArgs(id-jniNewObject, jniMethodIds[a2].sig, a3, a4, a5)
 			jniObjMu.Lock()
 			jniCtorArgs[obj] = args
 			jniObjMu.Unlock()
@@ -644,14 +658,26 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 // another layout (ARM64's, in the arm64emu mode) than x86-64's.
 var vaListFirstGP func(p uintptr) uintptr
 
-// jniCallArgs returns the first three integer/pointer arguments of a
-// Call<Type>Method call in any of its three forms: varargs (they are in the
-// next registers), V (a va_list) and A (a jvalue array). Only the first is
-// available where the va_list is not the x86-64 one (ARM64 mode).
-func jniCallArgs(form, a3, a4, a5 uintptr) [3]uintptr {
+// jniCallArgs returns the first three arguments of a Call<Type>Method call in
+// any of its three forms: varargs (they are in the next registers), V (a
+// va_list) and A (a jvalue array). A float or double, as the method's
+// signature says, comes back as its bits, like in a jvalue; in the varargs
+// form it is in a vector register the JNI entry does not save, and reads 0.
+// Only the first argument is available where the va_list is not the x86-64
+// one (ARM64 mode).
+func jniCallArgs(form uintptr, sig string, a3, a4, a5 uintptr) [3]uintptr {
+	kinds := jniParamKinds(sig)
+	isFP := func(i int) bool { return kinds[i] == 'F' || kinds[i] == 'D' }
 	switch form {
 	case 0:
-		return [3]uintptr{a3, a4, a5}
+		var out [3]uintptr
+		regs := []uintptr{a3, a4, a5}
+		for i := range out {
+			if !isFP(i) {
+				out[i], regs = regs[0], regs[1:]
+			}
+		}
+		return out
 	case 2:
 		if a3 == 0 {
 			return [3]uintptr{}
@@ -662,11 +688,22 @@ func jniCallArgs(form, a3, a4, a5 uintptr) [3]uintptr {
 		return [3]uintptr{jniFirstCallArg(form, a3)}
 	}
 	var out [3]uintptr
-	gp := uint32(ld64(a3))
+	gp, fp := uint32(ld64(a3)), uint32(ld64(a3)>>32)
 	overflow := ld64(a3 + 8)
 	regSave := ld64(a3 + 16)
 	for i := range out {
-		if gp < 48 {
+		if isFP(i) {
+			if fp < 176 {
+				out[i] = ld64(regSave + uintptr(fp))
+				fp += 16
+			} else {
+				out[i] = ld64(overflow)
+				overflow += 8
+			}
+			if kinds[i] == 'F' { // a variadic float travels as a double
+				out[i] = uintptr(math.Float32bits(float32(math.Float64frombits(uint64(out[i])))))
+			}
+		} else if gp < 48 {
 			out[i] = ld64(regSave + uintptr(gp))
 			gp += 8
 		} else {
@@ -675,6 +712,28 @@ func jniCallArgs(form, a3, a4, a5 uintptr) [3]uintptr {
 		}
 	}
 	return out
+}
+
+// jniParamKinds gives the first letter of a method signature's first three
+// parameter types ('I', 'F', 'L', '[', ...; 0 where there is none).
+func jniParamKinds(sig string) (kinds [3]byte) {
+	if sig == "" || sig[0] != '(' {
+		return kinds
+	}
+	i := 1
+	for n := 0; n < len(kinds) && i < len(sig) && sig[i] != ')'; n++ {
+		kinds[n] = sig[i]
+		for i < len(sig) && sig[i] == '[' {
+			i++
+		}
+		if i < len(sig) && sig[i] == 'L' {
+			for i < len(sig) && sig[i] != ';' {
+				i++
+			}
+		}
+		i++
+	}
+	return kinds
 }
 
 func jniFirstCallArg(form, p uintptr) uintptr {

@@ -56,6 +56,9 @@ var events struct {
 
 var traceInput = os.Getenv("UNITYRT_TRACE_INPUT") != ""
 
+// UNITYRT_NO_INPUT=1: the real mouse and keyboard do nothing (tests with UNITYRT_TAP)
+var ignoreInput = os.Getenv("UNITYRT_NO_INPUT") != ""
+
 func f32(v float32) uintptr { return uintptr(math.Float32bits(v)) }
 
 func seedInput() {
@@ -171,6 +174,9 @@ func seedInput() {
 // to inject (nativeInjectEvent).
 func pumpInput(inject func(event uintptr)) {
 	for _, e := range hostabi.PollInput() {
+		if ignoreInput { // scripted taps only
+			continue
+		}
 		now := monotonicNanos() / 1e6
 		switch e.Kind {
 		case hostabi.InputPointer:
@@ -218,42 +224,66 @@ func pumpInput(inject func(event uintptr)) {
 }
 
 // Scripted taps for testing without a mouse: UNITYRT_TAP="2600:640,502;3000:100,80"
-// taps at (x, y) at those frames (finger down, and up three frames later).
+// taps at (x, y) at those frames (finger down, and up three frames later);
+// "2600:900,400>300,400" swipes from the first point to the second in 12 frames.
 type scriptedTap struct {
-	frame int
-	x, y  float32
+	frame  int
+	x, y   float32
+	x2, y2 float32
+	steps  int // frames from finger down to up
 }
 
 func parseTaps(spec string) []scriptedTap {
 	var taps []scriptedTap
 	for _, part := range strings.Split(spec, ";") {
-		var t scriptedTap
-		if n, _ := fmt.Sscanf(strings.TrimSpace(part), "%d:%f,%f", &t.frame, &t.x, &t.y); n == 3 {
-			taps = append(taps, t)
+		t := scriptedTap{steps: 3}
+		from, to, swipe := strings.Cut(strings.TrimSpace(part), ">")
+		if n, _ := fmt.Sscanf(from, "%d:%f,%f", &t.frame, &t.x, &t.y); n != 3 {
+			continue
 		}
+		t.x2, t.y2 = t.x, t.y
+		if swipe {
+			if n, _ := fmt.Sscanf(to, "%f,%f", &t.x2, &t.y2); n != 2 {
+				continue
+			}
+			t.steps = 12
+		}
+		taps = append(taps, t)
 	}
 	return taps
 }
 
+var scriptedDownAt int64 // when the scripted finger went down (ms)
+
 // scriptedInput injects the taps due at this frame.
 func scriptedInput(taps []scriptedTap, frame int, inject func(event uintptr)) {
 	for _, t := range taps {
+		step := frame - t.frame
 		action := -1
-		switch frame {
-		case t.frame:
+		switch {
+		case step == 0:
 			action = actionDown
-		case t.frame + 3:
+		case step == t.steps:
 			action = actionUp
+		case step > 0 && step < t.steps && (t.x2 != t.x || t.y2 != t.y):
+			action = actionMove
 		}
 		if action < 0 {
 			continue
 		}
 		now := monotonicNanos() / 1e6
+		if action == actionDown {
+			scriptedDownAt = now
+		}
+		k := float32(step) / float32(t.steps)
+		x, y := t.x+(t.x2-t.x)*k, t.y+(t.y2-t.y)*k
 		obj := hostabi.NewFakeObject(motionEventClass)
 		events.Lock()
-		events.motions[obj] = motion{action: action, x: t.x, y: t.y, time: now, downAt: now}
+		events.motions[obj] = motion{action: action, x: x, y: y, time: now, downAt: scriptedDownAt}
 		events.Unlock()
-		fmt.Fprintf(os.Stderr, "unityrt: scripted tap %s at %.0f,%.0f (frame %d)\n", map[int]string{0: "down", 1: "up"}[action], t.x, t.y, frame)
+		if action != actionMove {
+			fmt.Fprintf(os.Stderr, "unityrt: scripted tap %s at %.0f,%.0f (frame %d)\n", map[int]string{actionDown: "down", actionUp: "up"}[action], x, y, frame)
+		}
 		inject(obj)
 	}
 }
