@@ -286,6 +286,7 @@ func probeInitializeNativeCode(im *loader.Image) (uintptr, error) {
 	// (compares them, hands them back to the JNI table) until it reaches a
 	// platform import that would actually dereference them, at which point we
 	// want the trap to fire rather than a silent zero.
+	hostabi.SeedShots("rbxrt")
 	env := hostabi.JNIEnvAddr()
 	fmt.Printf("probing %s (fn=%#x env=%#x)\n", entryPoint, fn, env)
 	fmt.Printf("  args: thiz=%#x assetPath=%#x nativeLibDir=%#x internalDir=%#x assets=%#x blob=%#x config=%#x\n",

@@ -362,7 +362,13 @@ func arm64Callback(cpu *arm64emu.Regs, id int64) {
 		cpu.X[0] = uint64(jniVMFn(uintptr(id-arm64JNIVMBase), x(0), x(1), x(2)))
 		return
 	case id >= arm64JNIEnvBase:
-		cpu.X[0] = uint64(jniEnvFn(uintptr(id-arm64JNIEnvBase), x(0), x(1), x(2), x(3), x(4), x(5)))
+		v := uint64(jniEnvFn(uintptr(id-arm64JNIEnvBase), x(0), x(1), x(2), x(3), x(4), x(5)))
+		cpu.X[0] = v
+		// GetFloatField, CallDoubleMethod ...: the caller reads a float or
+		// double result from v0. Callers of the other functions never read v0,
+		// which a call may change anyway (the same as in abi_amd64.s).
+		cpu.VR[0] = [16]byte{}
+		*(*uint64)(unsafe.Pointer(&cpu.VR[0][0])) = v
 		return
 	}
 	arm64Mu.Lock()

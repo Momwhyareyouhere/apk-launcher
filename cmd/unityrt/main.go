@@ -112,7 +112,7 @@ func run(args []string) error {
 		}
 		seedFMOD()
 		seedLoopers()
-		seedShots()
+		hostabi.SeedShots("unityrt")
 		device, err := deviceID(dir)
 		if err != nil {
 			return fmt.Errorf("the install's device id: %w", err)
