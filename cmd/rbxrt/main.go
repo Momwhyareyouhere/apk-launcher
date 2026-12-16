@@ -11,7 +11,7 @@
 //	                               [--jni] calls JNI_OnLoad, [--entry] probes
 //	                               the GameActivity app entry point, [--launch]
 //	                               plays the full lifecycle over real graphics
-//	rbxrt fetch <instance-dir>     download the latest client, verified
+//	rbxrt fetch <instance-dir> [--arm64]   download the latest client, verified
 //	rbxrt run <instance-dir>       fetch (first run), verify, and launch it
 //	rbxrt doctor [instance-dir]    check graphics, network and the instance
 package main
@@ -91,7 +91,7 @@ func usage() {
   rbxrt inspect <apk>...        show who signed each APK and whether it is a genuine Roblox APK
   rbxrt engine <lib.so> [import NAME...]   ELF import/export/relocation analysis
   rbxrt load <lib.so> [--init] [--trace] [--jni] [--entry] [--launch] [--gfx]  map + relocate + resolve like bionic, run constructors, call JNI_OnLoad, probe the app entry, or play the GameActivity lifecycle over real X11/EGL/GLES
-  rbxrt fetch <instance-dir>    download the latest Roblox APK (verified) into the instance
+  rbxrt fetch <instance-dir> [--arm64]   download the latest Roblox (verified) into the instance
   rbxrt run <instance-dir> [--update | --apk <file.apk>]
                                 fetch on first run (or use your own APK with --apk),
                                 verify, extract the engine and launch it

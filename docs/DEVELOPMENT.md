@@ -40,6 +40,7 @@ the engine image.
 ```
 rbxrt run <instance> [--update]   fetch if needed, verify, extract and launch
 rbxrt fetch <instance>            download the latest APK (verified) into the instance
+rbxrt fetch <instance> --arm64    the same with the ARM64 engine (2.750 and newer come split: base.apk + split.<abi>.apk)
 rbxrt doctor [instance]           check platform, graphics, network and the instance
 rbxrt verify <apk>                verify the signature and the Roblox certificate pin
 rbxrt manifest <apk>              print the binary manifest

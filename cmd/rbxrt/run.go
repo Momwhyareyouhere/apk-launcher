@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,10 +18,12 @@ import (
 // An instance directory holds everything one Roblox installation needs:
 //
 //	<instance>/base.apk                   the client, verified before every use
-//	<instance>/lib/x86_64/libroblox.so    the engine, extracted from base.apk
+//	<instance>/split.<abi>.apk            the engine's APK, if base.apk has no
+//	                                      engine (2.750 and newer); verified too
+//	<instance>/lib/<abi>/libroblox.so     the engine, extracted from one of them
 //	<instance>/data/                      app data: assets, caches, logs
 //
-// rbxrt fetch fills base.apk; rbxrt run fetches it on first use.
+// rbxrt fetch fills in the APKs; rbxrt run fetches it on first use.
 
 func instanceAPK(dir string) string { return filepath.Join(dir, "base.apk") }
 
@@ -33,32 +36,54 @@ const (
 func instanceLib(dir string) string  { return filepath.Join(dir, "lib", "x86_64", "libroblox.so") }
 func instanceData(dir string) string { return filepath.Join(dir, "data") }
 
-// cmdFetch downloads the latest Roblox APK into an instance directory.
+const fetchUsage = "usage: rbxrt fetch <instance-dir> [--arm64]"
+
+// cmdFetch downloads the latest Roblox client into an instance directory, with
+// the x86_64 engine or (--arm64) the one for the ARM64 mode.
 //
-//	rbxrt fetch <instance-dir>
+//	rbxrt fetch <instance-dir> [--arm64]
 func cmdFetch(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: rbxrt fetch <instance-dir>")
+	dir, engine := "", x86Engine
+	for _, a := range args {
+		switch {
+		case a == "--arm64":
+			engine = arm64Engine
+		case dir == "" && a != "" && a[0] != '-':
+			dir = a
+		default:
+			return errors.New(fetchUsage)
+		}
 	}
-	_, err := fetchInto(args[0])
-	return err
+	if dir == "" {
+		return errors.New(fetchUsage)
+	}
+	return fetchInto(dir, engine)
 }
 
-func fetchInto(dir string) (*fetch.Result, error) {
+func fetchInto(dir, engine string) error {
 	dest := instanceAPK(dir)
-	fmt.Printf("fetch: downloading the latest %s from the mirror (%s)\n", fetch.Package, fetch.MirrorURL(fetch.Package))
+	fmt.Printf("fetch: downloading the latest %s for %s from the mirror (%s)\n", fetch.Package, fetch.EngineABI(engine), fetch.MirrorURL(fetch.Package))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	r, err := fetch.Download(ctx, dest, fetch.Options{Progress: progressPrinter(os.Stderr)})
+	r, err := fetch.Download(ctx, dest, fetch.Options{Progress: progressPrinter(os.Stderr), Engine: engine})
 	fmt.Fprintln(os.Stderr)
+	var none *fetch.NoEngineError
+	if errors.As(err, &none) && engine == x86Engine {
+		return fmt.Errorf("the mirror has no PC (x86_64) version: %w. Nothing was changed. "+
+			"If you have an x86_64 Roblox APK or bundle (.xapk, .apkm, .apks), use it with: rbxrt run %s --apk <file>. "+
+			"The phone version runs in the ARM64 mode: rbxrt-arm64 arm64 %s", err, dir, dir)
+	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	fmt.Printf("fetch: %s %s (code %d), %d MB\n", fetch.Package, r.VersionName, r.VersionCode, r.Size>>20)
 	fmt.Printf("fetch: signature v%d OK, certificate %s (%s)\n", r.Verification.Scheme, r.Verification.CertSHA256, r.Verification.Subject)
-	fmt.Printf("fetch: sha256 %s\n", r.SHA256)
+	fmt.Printf("fetch: sha256 of the download %s\n", r.SHA256)
 	fmt.Printf("fetch: saved %s\n", r.Path)
-	return r, nil
+	if r.SplitPath != "" {
+		fmt.Printf("fetch: saved %s (the engine; signature OK)\n", r.SplitPath)
+	}
+	return nil
 }
 
 func progressPrinter(w io.Writer) func(done, total int64) {
@@ -121,13 +146,12 @@ func cmdRun(args []string) error {
 			return err
 		}
 	}
-	if _, err := os.Stat(apkPath); os.IsNotExist(err) || update {
-		if !update {
-			fmt.Printf("run: no client in %s yet\n", dir)
-		}
-		if _, err := fetchInto(dir); err != nil {
+	if update {
+		if err := fetchInto(dir, x86Engine); err != nil {
 			return err
 		}
+	} else if err := fetchIfMissing(dir, x86Engine); err != nil {
+		return err
 	}
 
 	// Verify on every launch: the file on disk is what runs.
@@ -141,7 +165,7 @@ func cmdRun(args []string) error {
 	}
 	fmt.Printf("run: %s verified (signature v%d, Roblox certificate)\n", apkPath, v.Scheme)
 
-	lib, err := extractEngine(apkPath, instanceLib(dir))
+	lib, err := extractEngine(apkPath, x86Engine, instanceLib(dir), trusted)
 	if err != nil {
 		return err
 	}
@@ -194,6 +218,14 @@ func importAPK(src, dst, engine string) error {
 	if err != nil {
 		return err
 	}
+	if isBundle(src) {
+		r, err := fetch.InstallBundle(src, dst, engine, fetch.Package, trusted)
+		if err != nil {
+			return fmt.Errorf("%s: %w", src, err)
+		}
+		fmt.Printf("run: using Roblox %s from your bundle (signatures OK); later runs use it without --apk\n", r.VersionName)
+		return nil
+	}
 	v, err := apk.Verify(src, trusted)
 	if err != nil {
 		return fmt.Errorf("%s is not an unmodified Roblox APK: %w", src, err)
@@ -219,6 +251,9 @@ func importAPK(src, dst, engine string) error {
 		return err
 	}
 	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
 	tmp := dst + ".partial"
 	out, err := os.Create(tmp)
 	if err != nil {
@@ -254,31 +289,96 @@ func sameFile(a, b string) (bool, error) {
 	return os.SameFile(ai, bi), nil
 }
 
-// extractEngine writes lib/x86_64/libroblox.so from apkPath to dst, unless dst
-// is already newer than the APK. The file is written beside dst and renamed,
-// so an interrupted extraction never leaves a partial library behind.
-func extractEngine(apkPath, dst string) (string, error) {
-	ai, err := os.Stat(apkPath)
+// isBundle reports whether path is an app bundle (a zip of APKs: .xapk, .apkm,
+// .apks), not an APK.
+func isBundle(path string) bool {
+	a, err := apk.OpenArchive(path)
+	if err != nil {
+		return false
+	}
+	defer a.Close()
+	if a.Has("AndroidManifest.xml") {
+		return false
+	}
+	for _, e := range a.Entries() {
+		if strings.HasSuffix(e, ".apk") && !strings.Contains(e, "/") {
+			return true
+		}
+	}
+	return false
+}
+
+// fetchIfMissing downloads the client if the instance has none, or has one
+// without the engine (what `fetch` saved from 2.750 on before it knew split apps).
+func fetchIfMissing(dir, engine string) error {
+	base := instanceAPK(dir)
+	if _, err := os.Stat(base); errors.Is(err, os.ErrNotExist) {
+		fmt.Printf("run: no client in %s yet\n", dir)
+		return fetchInto(dir, engine)
+	}
+	if src, err := engineSource(base, engine); err != nil || src != "" {
+		return err
+	}
+	fmt.Printf("run: the client in %s has no %s engine\n", dir, fetch.EngineABI(engine))
+	return fetchInto(dir, engine)
+}
+
+// engineSource is the instance's APK that holds the engine: base.apk or the
+// split APK next to it, "" if there is none.
+func engineSource(base, engine string) (string, error) {
+	a, err := apk.OpenArchive(base)
+	if err != nil {
+		return "", err
+	}
+	has := a.Has(engine)
+	a.Close()
+	if has {
+		return base, nil
+	}
+	split := fetch.SplitPath(base, engine)
+	if _, err := os.Stat(split); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	return split, nil
+}
+
+// extractEngine writes the engine from the instance's APKs to dst, unless dst
+// is already newer than the APK it comes from. base has been verified; a split
+// APK is verified here. The file is written beside dst and renamed, so an
+// interrupted extraction never leaves a partial library behind.
+func extractEngine(base, engine, dst string, trusted []string) (string, error) {
+	src, err := engineSource(base, engine)
+	if err != nil {
+		return "", err
+	}
+	if src == "" {
+		return "", fmt.Errorf("%s has no %s, and there is no %s", base, engine, filepath.Base(fetch.SplitPath(base, engine)))
+	}
+	if src != base {
+		if err := fetch.CheckSplit(base, src, trusted); err != nil {
+			return "", fmt.Errorf("%s: %w", src, err)
+		}
+		fmt.Printf("run: %s verified (Roblox certificate)\n", src)
+	}
+	ai, err := os.Stat(src)
 	if err != nil {
 		return "", err
 	}
 	if li, err := os.Stat(dst); err == nil && li.ModTime().After(ai.ModTime()) && li.Size() > 0 {
 		return dst, nil
 	}
-	a, err := apk.OpenArchive(apkPath)
+	a, err := apk.OpenArchive(src)
 	if err != nil {
 		return "", err
 	}
 	defer a.Close()
-	const entry = "lib/x86_64/libroblox.so"
-	if !a.Has(entry) {
-		return "", fmt.Errorf("%s has no %s: rbxrt needs the x86_64 (universal) APK", apkPath, entry)
-	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return "", err
 	}
 	tmp := dst + ".partial"
-	if err := a.Extract(entry, tmp); err != nil {
+	if err := a.Extract(engine, tmp); err != nil {
 		os.Remove(tmp)
 		return "", err
 	}

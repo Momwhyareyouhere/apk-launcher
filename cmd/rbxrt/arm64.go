@@ -13,9 +13,7 @@ package main
 // For now it goes as far as JNI_OnLoad, the first call of a real start.
 
 import (
-	"archive/zip"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -119,6 +117,7 @@ func cmdArm64(args []string) error {
 // arm64-v8a libroblox.so. With ownAPK, that APK is checked and copied in as
 // base.apk first (the same checks as `rbxrt run --apk`, but it needs the
 // arm64-v8a engine instead of the x86_64 one, so ARM-only APKs work too).
+// Without --apk, a missing client is downloaded, as `rbxrt run` does.
 // base.apk is verified before every use, as in the normal mode, and the
 // engine is unpacked again whenever base.apk is newer than the unpacked copy
 // (before, a changed APK kept running the old engine).
@@ -129,8 +128,8 @@ func arm64InstanceEngine(instance, ownAPK string) (string, error) {
 			return "", err
 		}
 	}
-	if _, err := os.Stat(apkPath); err != nil {
-		return "", fmt.Errorf("arm64: the instance has no APK (%w): give one with --apk, or run `rbxrt fetch %s`", err, instance)
+	if err := fetchIfMissing(instance, arm64Engine); err != nil {
+		return "", err
 	}
 	trusted, err := apk.TrustedCertificates()
 	if err != nil {
@@ -142,46 +141,7 @@ func arm64InstanceEngine(instance, ownAPK string) (string, error) {
 	}
 	fmt.Printf("arm64: %s verified (signature v%d, Roblox certificate)\n", apkPath, v.Scheme)
 
-	out := filepath.Join(instance, "lib", "arm64-v8a", "libroblox.so")
-	ai, err := os.Stat(apkPath)
-	if err != nil {
-		return "", err
-	}
-	if li, err := os.Stat(out); err == nil && li.ModTime().After(ai.ModTime()) && li.Size() > 0 {
-		return out, nil
-	}
-	zr, err := zip.OpenReader(apkPath)
-	if err != nil {
-		return "", fmt.Errorf("arm64: open the instance's APK: %w", err)
-	}
-	defer zr.Close()
-	for _, f := range zr.File {
-		if f.Name != arm64Engine {
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-			return "", err
-		}
-		r, err := f.Open()
-		if err != nil {
-			return "", err
-		}
-		defer r.Close()
-		w, err := os.Create(out + ".partial")
-		if err != nil {
-			return "", err
-		}
-		if _, err := io.Copy(w, r); err != nil {
-			w.Close()
-			return "", err
-		}
-		if err := w.Close(); err != nil {
-			return "", err
-		}
-		fmt.Printf("arm64: unpacked the arm64-v8a engine from %s\n", apkPath)
-		return out, os.Rename(out+".partial", out)
-	}
-	return "", fmt.Errorf("arm64: %s has no %s", apkPath, arm64Engine)
+	return extractEngine(apkPath, arm64Engine, filepath.Join(instance, "lib", "arm64-v8a", "libroblox.so"), trusted)
 }
 
 // arm64Speed prints the emulator's speed every 10 seconds: it shows whether
