@@ -14,7 +14,6 @@ package launcher
 
 import (
 	"archive/zip"
-	"bytes"
 	"fmt"
 	"image"
 	"io"
@@ -54,7 +53,7 @@ type AppInfo struct {
 // signature itself before every start).
 const robloxPackage = "com.roblox.client"
 
-// IsBundle tells app bundles (.apkm, .apks, .xapk: base.apk and split APKs in
+// IsBundle tells app bundles (.apkm, .apks, .xapk: a base APK and split APKs in
 // one zip) from plain APKs, by name.
 func IsBundle(p string) bool {
 	switch strings.ToLower(filepath.Ext(p)) {
@@ -79,29 +78,27 @@ func Inspect(p string) (*AppInfo, error) {
 	}
 	defer f.Close()
 
-	// the APKs to look at: the file itself, or a bundle's base.apk and splits
+	// the APKs to look at: the file itself, or a bundle's base APK and splits
 	var parts []part
 	bundle := false
 	if findEntry(&z.Reader, "AndroidManifest.xml") != nil {
 		parts = append(parts, part{"base.apk", &z.Reader})
 	} else {
 		bundle = true
-		for _, e := range z.File {
-			if strings.Contains(e.Name, "/") || !strings.HasSuffix(e.Name, ".apk") {
-				continue
-			}
-			zr, err := innerZip(f, e)
+		base, err := apk.BundleBase(f, &z.Reader)
+		if err != nil {
+			return nil, fmt.Errorf("%s is not an Android app: no AndroidManifest.xml, and as an app bundle: %w", filepath.Base(p), err)
+		}
+		for _, e := range apk.BundleAPKs(&z.Reader) {
+			zr, err := apk.InnerZip(f, e)
 			if err != nil {
 				return nil, fmt.Errorf("%s in %s: %w", e.Name, filepath.Base(p), err)
 			}
-			if e.Name == "base.apk" {
+			if e == base {
 				parts = append([]part{{e.Name, zr}}, parts...)
 			} else {
 				parts = append(parts, part{e.Name, zr})
 			}
-		}
-		if len(parts) == 0 || parts[0].name != "base.apk" {
-			return nil, fmt.Errorf("%s has no AndroidManifest.xml and no base.apk: not an Android app", filepath.Base(p))
 		}
 	}
 
@@ -156,6 +153,9 @@ func Inspect(p string) (*AppInfo, error) {
 		} else if len(abis) > 0 {
 			info.Note = "has native ARM64 code: it runs through arm64emu, more slowly"
 		}
+		if bundle {
+			info.Note = "dexvm cannot open app bundles yet: use a plain .apk of this app"
+		}
 	}
 	return info, nil
 }
@@ -180,29 +180,4 @@ func readEntry(z *zip.Reader, name string) ([]byte, error) {
 	}
 	defer r.Close()
 	return io.ReadAll(io.LimitReader(r, 64<<20))
-}
-
-// innerZip opens an APK stored inside a bundle. Bundles store their APKs
-// uncompressed, so it is read in place; a compressed one is read into memory.
-func innerZip(f *os.File, e *zip.File) (*zip.Reader, error) {
-	if e.Method == zip.Store {
-		off, err := e.DataOffset()
-		if err != nil {
-			return nil, err
-		}
-		return zip.NewReader(io.NewSectionReader(f, off, int64(e.UncompressedSize64)), int64(e.UncompressedSize64))
-	}
-	if e.UncompressedSize64 > 1<<30 {
-		return nil, fmt.Errorf("compressed and too big to read")
-	}
-	r, err := e.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return nil, err
-	}
-	return zip.NewReader(bytes.NewReader(b), int64(len(b)))
 }

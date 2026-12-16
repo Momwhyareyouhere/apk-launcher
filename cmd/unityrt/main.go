@@ -91,7 +91,7 @@ func run(args []string) error {
 	libDir := filepath.Join(dir, "lib")
 	sources := []string{apkPath}
 	if isBundle(apkPath) {
-		// an app bundle (.apkm, .apks, .xapk): base.apk holds the game,
+		// an app bundle (.apkm, .apks, .xapk): the base APK holds the game,
 		// split_config.*.apk the per-processor libraries
 		apks, err := unpackBundle(apkPath, filepath.Join(dir, "apks"))
 		if err != nil {
@@ -197,7 +197,8 @@ func extractLibsFrom(apkPath, libDir string) (bool, error) {
 	return found, nil
 }
 
-// isBundle reports whether path is an app bundle: a zip holding base.apk.
+// isBundle reports whether path is an app bundle: a zip holding APKs, without
+// being one itself.
 func isBundle(path string) bool {
 	z, err := zip.OpenReader(path)
 	if err != nil {
@@ -205,16 +206,16 @@ func isBundle(path string) bool {
 	}
 	defer z.Close()
 	for _, f := range z.File {
-		if f.Name == "base.apk" {
-			return true
+		if f.Name == "AndroidManifest.xml" {
+			return false
 		}
 	}
-	return false
+	return len(apk.BundleAPKs(&z.Reader)) > 0
 }
 
-// unpackBundle copies base.apk and the splits this PC can use (x86_64 and
+// unpackBundle copies the base APK and the splits this PC can use (x86_64 and
 // language/density configs; not the ARM ones) out of a bundle into dir.
-// The first path returned is base.apk.
+// The first path returned is the base APK.
 func unpackBundle(bundle, dir string) ([]string, error) {
 	info, err := os.Stat(bundle)
 	if err != nil {
@@ -225,15 +226,23 @@ func unpackBundle(bundle, dir string) ([]string, error) {
 		return nil, fmt.Errorf("%s: %w", bundle, err)
 	}
 	defer z.Close()
+	in, err := os.Open(bundle)
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	baseFile, err := apk.BundleBase(in, &z.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", bundle, err)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	var base string
 	var splits []string
-	for _, f := range z.File {
-		name := filepath.Base(f.Name)
-		if f.Name != name || !strings.HasSuffix(name, ".apk") ||
-			strings.Contains(name, "arm") || strings.Contains(name, "x86.") {
+	for _, f := range apk.BundleAPKs(&z.Reader) {
+		name := f.Name
+		if f != baseFile && (strings.Contains(name, "arm") || strings.Contains(name, "x86.")) {
 			continue
 		}
 		out := filepath.Join(dir, name)
@@ -243,14 +252,11 @@ func unpackBundle(bundle, dir string) ([]string, error) {
 				return nil, err
 			}
 		}
-		if name == "base.apk" {
+		if f == baseFile {
 			base = out
 		} else {
 			splits = append(splits, out)
 		}
-	}
-	if base == "" {
-		return nil, fmt.Errorf("%s has no base.apk", bundle)
 	}
 	return append([]string{base}, splits...), nil
 }

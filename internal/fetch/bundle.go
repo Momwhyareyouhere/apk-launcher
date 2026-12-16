@@ -97,10 +97,7 @@ func InstallBundle(bundle, dest, engine, pkg string, trusted []string) (*Result,
 
 	var base, split *part
 	have := map[string]bool{}
-	for _, f := range zr.File {
-		if strings.Contains(f.Name, "/") || !strings.HasSuffix(f.Name, ".apk") {
-			continue
-		}
+	for _, f := range apk.BundleAPKs(&zr.Reader) {
 		tmp, err := unpackTemp(f, dir)
 		if err != nil {
 			return nil, fmt.Errorf("unpack %s: %w", f.Name, err)
@@ -226,22 +223,7 @@ func readPart(path, engine string) (*part, error) {
 		return nil, err
 	}
 	defer a.Close()
-	return &part{path: path, manifest: m, split: splitName(m), abis: nativeABIs(a.Entries()), engine: a.Has(engine)}, nil
-}
-
-// splitName is the manifest's split="..." ("" in a base APK).
-func splitName(m *apk.Manifest) string {
-	for _, e := range m.Elements {
-		if e.Name != "manifest" {
-			continue
-		}
-		for _, at := range e.Attrs {
-			if at.Name == "split" {
-				return at.Value
-			}
-		}
-	}
-	return ""
+	return &part{path: path, manifest: m, split: m.SplitName(), abis: nativeABIs(a.Entries()), engine: a.Has(engine)}, nil
 }
 
 func nativeABIs(entries []string) []string {
