@@ -11,6 +11,9 @@
 # ($GPG_KEY to use another), which only the publisher's PC has; Flatpak
 # checks every download against its public half, which the .flatpakrepo
 # file carries. The new version is committed and pushed.
+# Keep a copy of the secret key somewhere else too: without it nobody who has
+# the repository gets updates. (The first key was lost with its PC; this one is
+# from 2026-12-16, and the page says how to switch to it.)
 set -e
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
@@ -24,6 +27,8 @@ KEY=${GPG_KEY:-$(gpg --list-keys --with-colons "APK Launcher Flatpak repository"
 
 echo "== adding the new version to the repository"
 [ -d "$SITE/repo" ] || ostree init --mode=archive-z2 --repo="$SITE/repo"
+# git does not keep empty folders: a fresh clone lacks some that ostree needs
+mkdir -p "$SITE/repo/refs/heads" "$SITE/repo/refs/mirrors" "$SITE/repo/refs/remotes" "$SITE/repo/tmp" "$SITE/repo/extensions" "$SITE/repo/state"
 flatpak build-export --gpg-sign="$KEY" "$SITE/repo" "$DIST/flatpak/build" stable
 flatpak build-update-repo --gpg-sign="$KEY" --generate-static-deltas --prune --prune-depth=2 \
 	--title="APK Launcher" --default-branch=stable "$SITE/repo"
@@ -64,6 +69,12 @@ cat > "$SITE/index.html" <<HTML
 flatpak install --user apk-launcher $ID</pre>
 <p>Or in one step: <code>flatpak install --user $URL/apk-launcher.flatpakref</code></p>
 <p>Updates come with <code>flatpak update</code>.</p>
+<h2>Installed before 16 December 2026?</h2>
+<p>The repository has a new signing key since version 0.1.4. Run this once, or you get no more
+updates (<code>flatpak update</code> only says there is nothing to do). Your apps and saves stay.</p>
+<pre>flatpak remote-delete --user --force apk-launcher
+flatpak remote-add --user apk-launcher $URL/apk-launcher.flatpakrepo
+flatpak update --user</pre>
 </body></html>
 HTML
 
