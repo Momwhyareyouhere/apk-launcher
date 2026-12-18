@@ -144,7 +144,7 @@ func Inspect(p string) (*AppInfo, error) {
 	case len(unity) > 0:
 		info.Runner = RunnerUnityrt
 		if !unity["x86_64"] {
-			info.Note = "this Unity game has no x86_64 libraries; unityrt needs them"
+			info.Note = unityArm64Note
 		}
 	default:
 		info.Runner = RunnerDexvm
@@ -181,3 +181,10 @@ func readEntry(z *zip.Reader, name string) ([]byte, error) {
 	defer r.Close()
 	return io.ReadAll(io.LimitReader(r, 64<<20))
 }
+
+// unityArm64Note is the note of a Unity game with only ARM libraries;
+// oldUnityArm64Note the one from before unityrt had the ARM64 mode.
+const (
+	unityArm64Note    = "no x86_64 libraries: it runs in the ARM64 mode (the emulator, more slowly)"
+	oldUnityArm64Note = "this Unity game has no x86_64 libraries; unityrt needs them"
+)

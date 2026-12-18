@@ -179,7 +179,7 @@ func Arm64Init() {
 	jniVMSlot = uintptr(unsafe.Pointer(&arm64VMTab[0]))
 
 	guestCall = arm64GuestCall
-	vaListFirstGP = arm64VaListFirst
+	vaListArgs = arm64VaListArgs
 	arm64emu.ResolveFunc = arm64Resolve
 	arm64emu.CallbackFunc = arm64Callback
 	arm64emu.Init()
@@ -235,14 +235,43 @@ func arm64GuestCall(fn uintptr, ints []uintptr, floats []float32) uintptr {
 	return uintptr(arm64emu.Call(cpu, fn, args))
 }
 
-// arm64VaListFirst reads the first integer argument from an ARM64 va_list:
-// { void* stack; void* grTop; void* vrTop; int grOffs; int vrOffs; }
-func arm64VaListFirst(p uintptr) uintptr {
+// arm64VaListArgs reads the first three arguments from an ARM64 va_list
+// { stack, grTop, vrTop, grOffs, vrOffs }: whole numbers and pointers from the
+// saved x registers, then the stack; floats and doubles (kinds 'F', 'D') from
+// the saved v registers (16 bytes each), then the stack. A float comes back as
+// its 32 bits (a variadic float travels as a double), like in a jvalue.
+// The va_list itself is not advanced.
+func arm64VaListArgs(p uintptr, kinds [3]byte) [3]uintptr {
+	stack, grTop, vrTop := ld64(p), ld64(p+8), ld64(p+16)
 	grOffs := *(*int32)(unsafe.Pointer(p + 24))
-	if grOffs < 0 {
-		return ld64(ld64(p+8) + uintptr(int64(grOffs)))
+	vrOffs := *(*int32)(unsafe.Pointer(p + 28))
+	var out [3]uintptr
+	for i, k := range kinds {
+		if k == 0 {
+			break
+		}
+		if k == 'F' || k == 'D' {
+			if vrOffs < 0 {
+				out[i] = ld64(vrTop + uintptr(int64(vrOffs)))
+				vrOffs += 16
+			} else {
+				out[i] = ld64(stack)
+				stack += 8
+			}
+			if k == 'F' {
+				out[i] = uintptr(math.Float32bits(float32(math.Float64frombits(uint64(out[i])))))
+			}
+			continue
+		}
+		if grOffs < 0 {
+			out[i] = ld64(grTop + uintptr(int64(grOffs)))
+			grOffs += 8
+		} else {
+			out[i] = ld64(stack)
+			stack += 8
+		}
 	}
-	return ld64(ld64(p))
+	return out
 }
 
 func arm64Resolve(n string) (kind int, value uint64) {

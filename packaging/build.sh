@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the programs of a release (the AppImage and the Flatpak use it):
-# apk-launcher, rbxrt, unityrt, rbxrt-arm64 (with arm64emu) and dexvm (with
-# framework.dex), into $PROGRAMS (default dist/programs).
+# apk-launcher, rbxrt, unityrt, rbxrt-arm64 and unityrt-arm64 (with arm64emu)
+# and dexvm (with framework.dex), into $PROGRAMS (default dist/programs).
 #
 # - arm64emu and dexvm are built from their last commit (git archive of
 #   ../arm64emu and ../dexvm, or $ARM64EMU and $DEXVM): what is released is
@@ -36,6 +36,9 @@ done
 echo "== rbxrt-arm64 (with arm64emu)"
 ARM64EMU="$SRC/arm64emu" OUT="$OUT/rbxrt-arm64" ./build-arm64.sh
 strip "$OUT/rbxrt-arm64"
+echo "== unityrt-arm64 (with arm64emu)"
+ARM64EMU="$SRC/arm64emu" CMD=unityrt OUT="$OUT/unityrt-arm64" ./build-arm64.sh
+strip "$OUT/unityrt-arm64"
 echo "== dexvm"
 nice make -C "$SRC/dexvm" -j2 ARM64EMU="$SRC/arm64emu" CC="$CC" dexvm framework.dex
 cp "$SRC/dexvm/dexvm" "$SRC/dexvm/framework.dex" "$OUT/"
@@ -45,7 +48,7 @@ echo "$VERSION-$(date +%s)" > "$OUT/VERSION"
 
 echo "== checking"
 bad=0
-for f in apk-launcher rbxrt unityrt rbxrt-arm64 dexvm; do
+for f in apk-launcher rbxrt unityrt rbxrt-arm64 unityrt-arm64 dexvm; do
 	need=$(objdump -T "$OUT/$f" | grep -o 'GLIBC_2\.[0-9]*' | sort -t. -k2 -n | tail -1)
 	echo "$f needs $need"
 	case "$need" in GLIBC_2.3[5-9] | GLIBC_2.[4-9]*) bad=1 ;; esac

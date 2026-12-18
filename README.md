@@ -10,7 +10,7 @@ needs. It has a runner for each kind of app:
 | Runner | Runs | Status |
 |---|---|---|
 | `rbxrt` | the Android version of Roblox | the app, sign-in and games work |
-| `unityrt` | Unity games (il2cpp, x86_64) | Vector: menu, tutorial and levels work, with sound |
+| `unityrt` | Unity games (il2cpp, x86_64; arm64 in the emulator) | Vector: menu, tutorial and levels work, with sound; LAC (arm64 only): starts, its first screen works |
 
 It does not run every APK. An app needs x86_64 native code (or arm64 code
 through [arm64emu](https://github.com/Momwhyareyouhere/arm64emu), still too slow
@@ -52,13 +52,14 @@ Games keep running when the window is closed.
 `~/.local/share/apk-launcher/arm64/`. "Update" (the window's ARM64 button, or
 `apk-launcher arm64 update`) downloads the newest
 [arm64emu release](https://github.com/Momwhyareyouhere/arm64emu/releases):
-`rbxrt-arm64` and dexvm with the emulator in them, ready built and checked
+`rbxrt-arm64`, `unityrt-arm64` and dexvm with the emulator in them, ready built and checked
 against the release's SHA-256. It needs no compiler, so it works in the
 Flatpak and the AppImage alike; the old copy is replaced only once the new one
 is complete. An instance in the ARM64 mode (Roblox; an ARM64-only Roblox APK is
 switched on by itself) runs its ARM64 engine in the emulator: it works, but
-much more slowly. dexvm uses the emulator by itself for apps with ARM64
-libraries; unityrt has no ARM64 mode yet. `apk-launcher arm64 build` instead
+much more slowly. A Unity game with no x86_64 libraries runs in the ARM64 mode
+by itself (`unityrt-arm64`). dexvm uses the emulator by itself for apps with
+ARM64 libraries. `apk-launcher arm64 build` instead
 clones arm64emu and builds it here (for working on it: needs this repository's
 source, Go, git and a C compiler). `packaging/arm64emu-release.sh` publishes a
 new arm64emu release with the programs. Each game window is titled after its
@@ -76,7 +77,7 @@ a few minutes; later builds are quick.
 
 `packaging/appimage/build.sh` builds `dist/APK_Launcher-x86_64.AppImage`: one
 file with the launcher and all its runners (rbxrt, unityrt, rbxrt-arm64,
-dexvm). It needs the arm64emu and dexvm sources next to this repository and
+unityrt-arm64, dexvm). It needs the arm64emu and dexvm sources next to this repository and
 [appimagetool](https://github.com/AppImage/appimagetool). On its first start
 (and after an update of the AppImage) it copies its programs to
 `~/.local/share/apk-launcher/runtime/`, so games keep running after the
@@ -112,6 +113,12 @@ they run on older Linux systems too, not only on the newest.
 go build -o unityrt ./cmd/unityrt
 ./unityrt run ~/Downloads/game.apk          # an APK, or an .apkm/.apks bundle
 ```
+
+A game with only ARM libraries needs `unityrt-arm64`: unityrt built with
+arm64emu (`CMD=unityrt ./build-arm64.sh`, with `../arm64emu` next to this
+repository). It runs the arm64-v8a libraries in the emulator, more slowly, and
+otherwise the same way; `kill -USR1 <pid>` prints where every emulated thread
+is.
 
 The game's files are unpacked into `~/unityrt-instance/<package>`. The mouse is
 your finger (drag to swipe), and Escape is the Back button. Unity games ask the

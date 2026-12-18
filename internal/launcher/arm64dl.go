@@ -20,7 +20,7 @@ import (
 // carries the programs that contain the emulator, ready built (by
 // packaging/arm64emu-release.sh):
 //
-//	arm64emu-programs-x86_64.tar.gz         rbxrt-arm64, dexvm, framework.dex, INFO
+//	arm64emu-programs-x86_64.tar.gz         rbxrt-arm64, unityrt-arm64, dexvm, framework.dex, INFO
 //	arm64emu-programs-x86_64.tar.gz.sha256  its checksum
 //
 // Arm64Download fetches the newest one into <root>/../arm64/bin. Nothing is
@@ -32,6 +32,9 @@ const Arm64Asset = "arm64emu-programs-x86_64.tar.gz"
 // arm64Programs are the files the download brings (INFO: the arm64emu
 // commit, its date and its first line, one per line).
 var arm64Programs = []string{"rbxrt-arm64", "dexvm", "framework.dex", "INFO"}
+
+// arm64OptionalPrograms: files that only newer releases bring.
+var arm64OptionalPrograms = []string{"unityrt-arm64"}
 
 // the GitHub API's answer for a release (the parts used)
 type ghRelease struct {
@@ -205,7 +208,7 @@ func untarPrograms(file, dir string) error {
 	}
 	tr := tar.NewReader(gz)
 	wanted := map[string]bool{}
-	for _, n := range arm64Programs {
+	for _, n := range append(arm64Programs, arm64OptionalPrograms...) {
 		wanted[n] = true
 	}
 	for {
@@ -221,7 +224,7 @@ func untarPrograms(file, dir string) error {
 			continue // nothing but the known files, and never a path elsewhere
 		}
 		mode := os.FileMode(0o644)
-		if name == "rbxrt-arm64" || name == "dexvm" {
+		if name == "rbxrt-arm64" || name == "unityrt-arm64" || name == "dexvm" {
 			mode = 0o755
 		}
 		out, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)

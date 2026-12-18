@@ -17,7 +17,7 @@ import (
 var runtimeDir string
 
 // bundledFiles are the programs (and files) an AppImage brings along.
-var bundledFiles = []string{"rbxrt", "unityrt", "rbxrt-arm64", "dexvm", "framework.dex", "VERSION", "ARM64EMU_VERSION"}
+var bundledFiles = []string{"rbxrt", "unityrt", "rbxrt-arm64", "unityrt-arm64", "dexvm", "framework.dex", "VERSION", "ARM64EMU_VERSION"}
 
 // InstallBundled copies the programs next to apk-launcher into the
 // launcher's runtime folder, when apk-launcher runs from an AppImage

@@ -132,6 +132,14 @@ func (s *Store) Get(name string) (*Instance, error) {
 	}
 	in.Name = name // the folder's name is the one that counts
 	in.dir = s.path(name)
+	// Instances added before unityrt had the ARM64 mode: an ARM-only Unity
+	// game runs in it now
+	if in.App.Runner == RunnerUnityrt && needsArm64(&in.App) {
+		in.Arm64 = true
+		if in.App.Note == oldUnityArm64Note {
+			in.App.Note = unityArm64Note
+		}
+	}
 	return in, nil
 }
 

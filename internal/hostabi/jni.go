@@ -474,7 +474,7 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 	switch {
 	case id >= 34 && id <= 63: // Call<Type>Method[V/A]
 		form := (id - 34) % 3
-		return jniCallInstance(id, a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, jniMethodIds[a2].sig, a3, a4, a5))
+		return jniCallInstance(id, a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, jniMethod(a2).sig, a3, a4, a5))
 	case id >= 95 && id <= 112: // Get<Type>Field 95..103, Set<Type>Field 104..112
 		// The JNI table lists the nine getters (Object, Boolean, Byte, Char,
 		// Short, Int, Long, Float, Double) and then the nine setters. An
@@ -488,7 +488,7 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 		return 0
 	case id >= 114 && id <= 143: // CallStatic<Type>Method[V/A]
 		form := (id - 114) % 3
-		return jniCallStatic(a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, jniMethodIds[a2].sig, a3, a4, a5))
+		return jniCallStatic(a1, a2, jniFirstCallArg(form, a3), jniCallArgs(form, jniMethod(a2).sig, a3, a4, a5))
 	case id >= 145 && id <= 162: // GetStatic<Type>Field 145..153, SetStatic 154..162
 		if id <= 153 {
 			return jniGetStaticFieldValue(a1, a2)
@@ -530,14 +530,14 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 		// mint one of the requested class so its field reads resolve, and
 		// keep the constructor's arguments for objects with behaviour.
 		if id != jniAllocObject && jniClassName(a1) == "java/lang/String" {
-			sig := jniMethodIds[a2].sig
+			sig := jniMethod(a2).sig
 			if s, ok := newStringObject(sig, jniCallArgs(id-jniNewObject, sig, a3, a4, a5)); ok {
 				return s
 			}
 		}
 		obj := NewFakeObject(jniClassName(a1))
 		if id != jniAllocObject {
-			args := jniCallArgs(id-jniNewObject, jniMethodIds[a2].sig, a3, a4, a5)
+			args := jniCallArgs(id-jniNewObject, jniMethod(a2).sig, a3, a4, a5)
 			jniObjMu.Lock()
 			jniCtorArgs[obj] = args
 			jniObjMu.Unlock()
@@ -654,17 +654,16 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 // form is the entry's position in its Call<Type>Method / ...V / ...A triple:
 // (id-34)%3 for instance calls, (id-114)%3 for static calls. The two ranges
 // are not aligned the same way modulo 3, so the raw id cannot be used.
-// vaListFirstGP, when set, reads the first integer argument of a va_list in
-// another layout (ARM64's, in the arm64emu mode) than x86-64's.
-var vaListFirstGP func(p uintptr) uintptr
+// vaListArgs, when set, reads the first three arguments of a va_list in
+// another layout (ARM64's, in the arm64emu mode) than x86-64's, as
+// jniCallArgs gives them (kinds from jniParamKinds).
+var vaListArgs func(p uintptr, kinds [3]byte) [3]uintptr
 
 // jniCallArgs returns the first three arguments of a Call<Type>Method call in
 // any of its three forms: varargs (they are in the next registers), V (a
 // va_list) and A (a jvalue array). A float or double, as the method's
 // signature says, comes back as its bits, like in a jvalue; in the varargs
 // form it is in a vector register the JNI entry does not save, and reads 0.
-// Only the first argument is available where the va_list is not the x86-64
-// one (ARM64 mode).
 func jniCallArgs(form uintptr, sig string, a3, a4, a5 uintptr) [3]uintptr {
 	kinds := jniParamKinds(sig)
 	isFP := func(i int) bool { return kinds[i] == 'F' || kinds[i] == 'D' }
@@ -684,8 +683,11 @@ func jniCallArgs(form uintptr, sig string, a3, a4, a5 uintptr) [3]uintptr {
 		}
 		return [3]uintptr{ld64(a3), ld64(a3 + 8), ld64(a3 + 16)}
 	}
-	if a3 == 0 || vaListFirstGP != nil {
-		return [3]uintptr{jniFirstCallArg(form, a3)}
+	if a3 == 0 {
+		return [3]uintptr{}
+	}
+	if vaListArgs != nil {
+		return vaListArgs(a3, kinds)
 	}
 	var out [3]uintptr
 	gp, fp := uint32(ld64(a3)), uint32(ld64(a3)>>32)
@@ -740,8 +742,8 @@ func jniFirstCallArg(form, p uintptr) uintptr {
 	if p == 0 {
 		return 0
 	}
-	if form == 1 && vaListFirstGP != nil {
-		return vaListFirstGP(p)
+	if form == 1 && vaListArgs != nil {
+		return vaListArgs(p, [3]byte{'L'})[0]
 	}
 	switch form {
 	case 1: // Call<Type>MethodV

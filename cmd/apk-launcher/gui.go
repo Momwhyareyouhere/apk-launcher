@@ -594,7 +594,7 @@ func (g *gui) arm64Item(in *launcher.Instance) *fyne.MenuItem {
 		g.refresh()
 	})
 	item.Checked = in.Arm64
-	item.Disabled = !in.Arm64 && !launcher.CanArm64(in)
+	item.Disabled = (!in.Arm64 && !launcher.CanArm64(in)) || launcher.OnlyArm64(in)
 	return item
 }
 

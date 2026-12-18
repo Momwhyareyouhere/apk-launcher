@@ -71,6 +71,19 @@ func UseHostLibc() {
 			RegisterRawSymbol("basename", a)
 		}
 		guestMallocFn = libcSymbol("malloc")
+		UseHostZlib()
+	})
+}
+
+var hostZlibOnce sync.Once
+
+// UseHostZlib binds the guest's zlib functions to the host's libz.so.1. The
+// ARM64 mode uses it alone: there the emulator has its own C library, and
+// zlib's structures are laid out the same on ARM64 and x86-64 (the guest's
+// z_stream must not name its own allocator then: zlib would call ARM code
+// natively; the games pass none).
+func UseHostZlib() {
+	hostZlibOnce.Do(func() {
 		if z := hostDlopen("libz.so.1", rtldNow); z != 0 {
 			for _, n := range hostZlib {
 				if a := hostDlsym(z, n); a != 0 {

@@ -276,10 +276,24 @@ func jniReport(kind string, m jniMember) {
 		kind, m.class, m.name, m.sig)
 }
 
+// jniMethod and jniField look up a method or field id. The tables grow while
+// the game runs (GetMethodID on any thread), so every read takes the lock.
+func jniMethod(mid uintptr) jniMember {
+	jniObjMu.Lock()
+	defer jniObjMu.Unlock()
+	return jniMethodIds[mid]
+}
+
+func jniField(fid uintptr) jniMember {
+	jniObjMu.Lock()
+	defer jniObjMu.Unlock()
+	return jniFieldIds[fid]
+}
+
 // jniCallInstance handles the Call<Type>Method range: obj has the method id,
 // and the result comes from the class the object instantiates.
 func jniCallInstance(_ uintptr, obj, mid, arg uintptr, args [3]uintptr) uintptr {
-	m := jniMethodIds[mid]
+	m := jniMethod(mid)
 	cls := jniObjectClass(obj)
 	leaveTraceCall("call", cls, m)
 	jniObjMu.Lock()
@@ -388,7 +402,7 @@ func androidPlaceholder(obj uintptr, m jniMember) (uintptr, bool) {
 // jniCallStatic handles CallStatic<Type>Method: the class is the first
 // argument, and the result is keyed by that class.
 func jniCallStatic(cls, mid, arg uintptr, args [3]uintptr) uintptr {
-	m := jniMethodIds[mid]
+	m := jniMethod(mid)
 	name := jniClassName(cls)
 	if name == "" {
 		name = m.class
@@ -425,7 +439,7 @@ func jniCallStatic(cls, mid, arg uintptr, args [3]uintptr) uintptr {
 
 // jniGetFieldValue handles the Get<Type>Field range.
 func jniGetFieldValue(obj, fid uintptr) uintptr {
-	m := jniFieldIds[fid]
+	m := jniField(fid)
 	cls := jniObjectClass(obj)
 	jniObjMu.Lock()
 	v, ok := jniObjectFields[objectMethod{obj, m.name}]
@@ -449,7 +463,7 @@ func jniGetFieldValue(obj, fid uintptr) uintptr {
 // jniSetFieldValue handles the Set<Type>Field range: a write is stored so a
 // later read of the same field sees it.
 func jniSetFieldValue(obj, fid, v uintptr) {
-	m := jniFieldIds[fid]
+	m := jniField(fid)
 	cls := jniObjectClass(obj)
 	jniObjMu.Lock()
 	defer jniObjMu.Unlock()
@@ -477,7 +491,7 @@ func ObjectField(obj uintptr, field string) (uintptr, bool) {
 
 // jniGetStaticFieldValue handles GetStatic<Type>Field.
 func jniGetStaticFieldValue(cls, fid uintptr) uintptr {
-	m := jniFieldIds[fid]
+	m := jniField(fid)
 	name := jniClassName(cls)
 	if name == "" {
 		name = m.class
@@ -495,7 +509,7 @@ func jniGetStaticFieldValue(cls, fid uintptr) uintptr {
 
 // jniSetStaticFieldValue handles SetStatic<Type>Field.
 func jniSetStaticFieldValue(cls, fid, v uintptr) {
-	m := jniFieldIds[fid]
+	m := jniField(fid)
 	name := jniClassName(cls)
 	if name == "" {
 		name = m.class

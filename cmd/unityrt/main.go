@@ -1,6 +1,8 @@
 // Command unityrt runs Android games made with Unity (IL2CPP builds) on Linux.
 //
-// Like rbxrt, it loads the APK's x86_64 native libraries into this process,
+// Like rbxrt, it loads the APK's x86_64 native libraries into this process
+// (or, built as unityrt-arm64, a game's arm64-v8a ones into the ARM64
+// emulator when it has no x86_64 ones: see arm64.go),
 // answers their Android imports from internal/hostabi, and plays the part of
 // the Java app (Unity's UnityPlayer) itself. The game's Java code (ad, analytics
 // and store SDKs) is not run.
@@ -88,7 +90,6 @@ func run(args []string) error {
 		}
 		dir = filepath.Join(home, "unityrt-instance", name)
 	}
-	libDir := filepath.Join(dir, "lib")
 	sources := []string{apkPath}
 	if isBundle(apkPath) {
 		// an app bundle (.apkm, .apks, .xapk): the base APK holds the game,
@@ -98,6 +99,16 @@ func run(args []string) error {
 			return err
 		}
 		apkPath, sources = apks[0], apks
+	}
+	// The game's processor: x86_64 runs natively; arm64-v8a (only when the
+	// game has no x86_64 libraries) in the ARM64 emulator
+	libDir := filepath.Join(dir, "lib")
+	if !hasUnity(sources, "x86_64") && hasUnity(sources, "arm64-v8a") {
+		if arm64Boot == nil {
+			return fmt.Errorf("%s has only ARM libraries, no x86_64 ones: it needs unityrt-arm64, which runs them in the ARM64 emulator", apkPath)
+		}
+		gameABI = "arm64-v8a"
+		libDir = filepath.Join(dir, "lib", gameABI)
 	}
 	if err := extractLibs(sources, libDir); err != nil {
 		return err
@@ -142,10 +153,39 @@ func run(args []string) error {
 			return err
 		}
 	}
+	if gameABI == "arm64-v8a" {
+		return arm64Boot(libDir, mode == "run", seconds)
+	}
 	return boot(libDir, mode == "run", seconds)
 }
 
-// extractLibs copies the APK's lib/x86_64/*.so into libDir, skipping files
+// gameABI is the processor the game's libraries are for: x86_64, or
+// arm64-v8a in the ARM64 mode.
+var gameABI = "x86_64"
+
+// arm64Boot starts a game in the ARM64 emulator (arm64.go); nil unless this
+// unityrt is built with it (the arm64emu build tag).
+var arm64Boot func(libDir string, play bool, seconds int) error
+
+// hasUnity reports whether one of the APKs has lib/<abi>/libunity.so.
+func hasUnity(apkPaths []string, abi string) bool {
+	for _, p := range apkPaths {
+		z, err := zip.OpenReader(p)
+		if err != nil {
+			continue
+		}
+		for _, f := range z.File {
+			if f.Name == "lib/"+abi+"/libunity.so" {
+				z.Close()
+				return true
+			}
+		}
+		z.Close()
+	}
+	return false
+}
+
+// extractLibs copies the APK's lib/<gameABI>/*.so into libDir, skipping files
 // that are already there and newer than the APK.
 func extractLibs(apkPaths []string, libDir string) error {
 	if err := os.MkdirAll(libDir, 0o755); err != nil {
@@ -161,15 +201,15 @@ func extractLibs(apkPaths []string, libDir string) error {
 	}
 	apkPath := apkPaths[0]
 	if !found {
-		return fmt.Errorf("%s has no x86_64 libraries (lib/x86_64): unityrt runs those natively", apkPath)
+		return fmt.Errorf("%s has no x86_64 libraries (lib/x86_64) and no arm64-v8a ones: unityrt runs only those", apkPath)
 	}
 	if _, err := os.Stat(filepath.Join(libDir, "libunity.so")); err != nil {
-		return fmt.Errorf("%s has no lib/x86_64/libunity.so: not a Unity game", apkPath)
+		return fmt.Errorf("%s has no lib/%s/libunity.so: not a Unity game", apkPath, gameABI)
 	}
 	return nil
 }
 
-// extractLibsFrom copies one APK's lib/x86_64/*.so into libDir.
+// extractLibsFrom copies one APK's lib/<gameABI>/*.so into libDir.
 func extractLibsFrom(apkPath, libDir string) (bool, error) {
 	apkInfo, err := os.Stat(apkPath)
 	if err != nil {
@@ -182,7 +222,7 @@ func extractLibsFrom(apkPath, libDir string) (bool, error) {
 	defer z.Close()
 	found := false
 	for _, f := range z.File {
-		if !strings.HasPrefix(f.Name, "lib/x86_64/") || !strings.HasSuffix(f.Name, ".so") {
+		if !strings.HasPrefix(f.Name, "lib/"+gameABI+"/") || !strings.HasSuffix(f.Name, ".so") {
 			continue
 		}
 		found = true
@@ -213,8 +253,9 @@ func isBundle(path string) bool {
 	return len(apk.BundleAPKs(&z.Reader)) > 0
 }
 
-// unpackBundle copies the base APK and the splits this PC can use (x86_64 and
-// language/density configs; not the ARM ones) out of a bundle into dir.
+// unpackBundle copies the base APK and the splits this PC can use (x86_64,
+// arm64-v8a when the ARM64 mode is built in, and language/density configs;
+// not the 32-bit ones) out of a bundle into dir.
 // The first path returned is the base APK.
 func unpackBundle(bundle, dir string) ([]string, error) {
 	info, err := os.Stat(bundle)
@@ -242,7 +283,8 @@ func unpackBundle(bundle, dir string) ([]string, error) {
 	var splits []string
 	for _, f := range apk.BundleAPKs(&z.Reader) {
 		name := f.Name
-		if f != baseFile && (strings.Contains(name, "arm") || strings.Contains(name, "x86.")) {
+		arm64 := strings.Contains(name, "arm64")
+		if f != baseFile && ((strings.Contains(name, "arm") && !(arm64 && arm64Boot != nil)) || strings.Contains(name, "x86.")) {
 			continue
 		}
 		out := filepath.Join(dir, name)
@@ -349,7 +391,13 @@ func boot(libDir string, play bool, seconds int) error {
 	}
 	fmt.Println("constructors: done")
 
-	onLoad, ok := im.Exports["JNI_OnLoad"]
+	return startUnity(im.Exports, play, seconds)
+}
+
+// startUnity calls libunity.so's JNI_OnLoad, then lists the natives Unity
+// registered (boot) or plays the game (run).
+func startUnity(exports map[string]uintptr, play bool, seconds int) error {
+	onLoad, ok := exports["JNI_OnLoad"]
 	if !ok {
 		return fmt.Errorf("libunity.so has no JNI_OnLoad")
 	}

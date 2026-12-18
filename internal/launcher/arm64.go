@@ -14,11 +14,14 @@ import (
 // emulator. apk-launcher keeps its own copy of it, next to the instances:
 //
 //	<root>/../arm64/arm64emu/        a clone of the arm64emu repository
-//	<root>/../arm64/bin/rbxrt-arm64  rbxrt built with it (Roblox's ARM64 mode)
+//	<root>/../arm64/bin/rbxrt-arm64    rbxrt built with it (Roblox's ARM64 mode)
+//	<root>/../arm64/bin/unityrt-arm64  unityrt built with it (Unity games
+//	                                   with only ARM libraries)
 //
 // Setting it up (and updating it) downloads the programs that contain it,
 // ready built, from the newest arm64emu release (Arm64Download, arm64dl.go):
-// rbxrt-arm64 and dexvm (dexvm runs an app's ARM64 libraries through JNI).
+// rbxrt-arm64, unityrt-arm64 and dexvm (dexvm runs an app's ARM64 libraries
+// through JNI).
 // BuildArm64 instead clones the newest arm64emu and builds them here, for
 // working on arm64emu itself. Either way the old copy is replaced only once
 // the new one is complete.
@@ -41,6 +44,10 @@ func (s *Store) Arm64Dir() string { return arm64Dir(s.Root) }
 func arm64Dir(root string) string { return filepath.Join(filepath.Dir(root), "arm64") }
 
 func arm64Runner(root string) string { return filepath.Join(arm64Dir(root), "bin", "rbxrt-arm64") }
+
+func arm64UnityRunner(root string) string {
+	return filepath.Join(arm64Dir(root), "bin", "unityrt-arm64")
+}
 
 // Arm64Status says whether the emulator is set up, and which version.
 type Arm64Status struct {
@@ -137,13 +144,17 @@ func (s *Store) BuildArm64(w io.Writer) error {
 	fresh := emu + ".new"
 	runner := arm64Runner(s.Root)
 	newRunner := runner + ".new"
+	unity := arm64UnityRunner(s.Root)
+	newUnity := unity + ".new"
 	os.RemoveAll(fresh)
 	os.Remove(newRunner)
+	os.Remove(newUnity)
 	ok := false
 	defer func() {
 		if !ok {
 			os.RemoveAll(fresh)
 			os.Remove(newRunner)
+			os.Remove(newUnity)
 		}
 	}()
 
@@ -164,7 +175,9 @@ func (s *Store) BuildArm64(w io.Writer) error {
 	if err := run("building rbxrt-arm64 with it", src, []string{"ARM64EMU=" + fresh, "OUT=" + newRunner}, "sh", "./build-arm64.sh"); err != nil {
 		return err
 	}
-	// dexvm is optional: without its source the ARM64 mode of Roblox still works
+	// unityrt-arm64 and dexvm are optional: without them the ARM64 mode of
+	// Roblox still works (an older apk-launcher source cannot build the first)
+	unityErr := run("building unityrt-arm64 with it", src, []string{"ARM64EMU=" + fresh, "CMD=unityrt", "OUT=" + newUnity}, "sh", "./build-arm64.sh")
 	dexvm, dexErr := sourceDir("APK_LAUNCHER_DEXVM_SRC", "dexvm", "jninames.h")
 	if dexErr == nil {
 		dexErr = run("building dexvm with it", dexvm, nil, "nice", "make", "-j2", "ARM64EMU="+fresh, "dexvm")
@@ -178,6 +191,13 @@ func (s *Store) BuildArm64(w io.Writer) error {
 	if err := os.Rename(newRunner, runner); err != nil {
 		return err
 	}
+	if unityErr == nil {
+		if err := os.Rename(newUnity, unity); err != nil {
+			return err
+		}
+	} else {
+		os.Remove(unity) // built with the old emulator
+	}
 	if err := os.RemoveAll(emu); err != nil {
 		return err
 	}
@@ -190,22 +210,29 @@ func (s *Store) BuildArm64(w io.Writer) error {
 	if dexErr != nil {
 		fmt.Fprintf(w, "(dexvm was not rebuilt: %v)\n", dexErr)
 	}
+	if unityErr != nil {
+		fmt.Fprintf(w, "(unityrt-arm64 was not built: %v)\n", unityErr)
+	}
 	return nil
 }
 
 // SetArm64 turns an instance's ARM64 mode on or off. Only Roblox has one to
-// choose: dexvm runs ARM64 libraries by itself, and unityrt has none yet.
+// choose: dexvm runs ARM64 libraries by itself, and a Unity game runs in it
+// exactly when it has no x86_64 libraries.
 func (s *Store) SetArm64(name string, on bool) (*Instance, error) {
 	in, err := s.Get(name)
 	if err != nil {
 		return nil, err
+	}
+	if !on && OnlyArm64(in) {
+		return nil, fmt.Errorf("%s has only ARM libraries: it runs only in the ARM64 mode", name)
 	}
 	if on && !CanArm64(in) {
 		switch in.App.Runner {
 		case RunnerDexvm:
 			return nil, fmt.Errorf("%s runs with dexvm, which uses the ARM64 emulator by itself when the app has ARM64 code", name)
 		case RunnerUnityrt:
-			return nil, fmt.Errorf("unityrt has no ARM64 mode yet: Unity games run only with x86_64 libraries")
+			return nil, fmt.Errorf("%s has x86_64 libraries, which unityrt runs natively: Unity games use the ARM64 mode only when they have none", name)
 		default:
 			return nil, fmt.Errorf("%s has no ARM64 libraries", name)
 		}
@@ -227,9 +254,13 @@ func CanArm64(in *Instance) bool {
 	return false
 }
 
-// needsArm64 is true for an app that can only run in the ARM64 mode.
+// OnlyArm64 says whether an instance can only run in the ARM64 mode.
+func OnlyArm64(in *Instance) bool { return needsArm64(&in.App) }
+
+// needsArm64 is true for an app that can only run in the ARM64 mode: Roblox
+// or a Unity game with ARM64 libraries but no x86_64 ones.
 func needsArm64(info *AppInfo) bool {
-	if info.Runner != RunnerRbxrt {
+	if info.Runner != RunnerRbxrt && info.Runner != RunnerUnityrt {
 		return false
 	}
 	has := map[string]bool{}

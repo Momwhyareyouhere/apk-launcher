@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds apk-launcher as an AppImage: one file with the launcher and all its
-# runners (rbxrt, unityrt, rbxrt-arm64, dexvm).
+# runners (rbxrt, unityrt, rbxrt-arm64, unityrt-arm64, dexvm).
 #
 #   packaging/appimage/build.sh          -> dist/APK_Launcher-x86_64.AppImage
 #

@@ -75,9 +75,9 @@ func seedJava(dir, libDir, apk, pkg string) {
 	// The "phone": a neutral made-up device, Android 12 (API 31)
 	for field, v := range map[string]string{
 		"MANUFACTURER": "unityrt", "BRAND": "unityrt", "MODEL": "Linux PC",
-		"DEVICE": "pc", "PRODUCT": "pc", "HARDWARE": "x86_64", "BOARD": "pc",
+		"DEVICE": "pc", "PRODUCT": "pc", "HARDWARE": gameABI, "BOARD": "pc",
 		"FINGERPRINT": "unityrt/pc/pc:12/unityrt/1:user/release-keys",
-		"ID":          "unityrt", "TAGS": "release-keys", "TYPE": "user", "CPU_ABI": "x86_64",
+		"ID":          "unityrt", "TAGS": "release-keys", "TYPE": "user", "CPU_ABI": gameABI,
 	} {
 		hostabi.SetFakeField("android/os/Build", field, str(v))
 	}

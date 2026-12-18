@@ -57,6 +57,9 @@ func Command(in *Instance) (*exec.Cmd, error) {
 	if in.Arm64 && in.App.Runner == RunnerRbxrt {
 		return arm64Command(in)
 	}
+	if in.Arm64 && in.App.Runner == RunnerUnityrt {
+		return arm64UnityCommand(in)
+	}
 	prog, err := FindRunner(in.App.Runner)
 	if in.App.Runner == RunnerDexvm && os.Getenv("APK_LAUNCHER_DEXVM") == "" {
 		// dexvm contains the emulator too: an update brought a newer one
@@ -110,6 +113,24 @@ func arm64Command(in *Instance) (*exec.Cmd, error) {
 	// would end it too early; and it runs until its window is closed
 	cmd.Env = append(cmd.Env, "RBXRT_BOOT_WATCHDOG=900", "RBXRT_LAUNCH_HOLD_SECS=31536000")
 	return cmd, nil
+}
+
+// arm64UnityCommand starts a Unity game that has only ARM libraries:
+// unityrt-arm64, unityrt with the emulator, which runs their arm64-v8a ones.
+func arm64UnityCommand(in *Instance) (*exec.Cmd, error) {
+	prog := arm64UnityRunner(filepath.Dir(in.dir))
+	if !isExecutable(prog) {
+		if p := bundled("unityrt-arm64"); p != "" { // the AppImage's, until an update
+			prog = p
+		}
+	}
+	if p := os.Getenv("APK_LAUNCHER_UNITYRT_ARM64"); p != "" {
+		prog = p
+	}
+	if !isExecutable(prog) {
+		return nil, ErrArm64NotSetUp
+	}
+	return finish(in, prog, []string{"run", in.AppPath(), "--dir", in.DataDir(), "--seconds", "0"}), nil
 }
 
 func finish(in *Instance, prog string, args []string) *exec.Cmd {
