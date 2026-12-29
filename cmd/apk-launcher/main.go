@@ -20,6 +20,8 @@ const usage = `usage: apk-launcher [<command> ...]
 
   (no command)                             open the launcher's window
   add <app.apk|.apkm|.apks|.xapk> [name]   make an instance of an app
+  get-roblox [name]                        download the newest Roblox (checked against
+                                           Roblox's signature) and make an instance of it
   list                                     all instances, and which run
   info <name>                              what an instance is and where it lives
   run <name> [--detach]                    start it (--detach: in the background)
@@ -85,6 +87,24 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Printf("added %s: %s %s, runs with %s\n", in.Name, in.Title(), in.App.VersionName, in.App.Runner)
+		if in.App.Note != "" {
+			fmt.Printf("note: %s\n", in.App.Note)
+		}
+		fmt.Printf("start it with: apk-launcher run %s\n", in.Name)
+		return nil
+
+	case "get-roblox":
+		if len(rest) > 1 {
+			return fmt.Errorf("usage: apk-launcher get-roblox [name]")
+		}
+		name := ""
+		if len(rest) == 1 {
+			name = rest[0]
+		}
+		in, err := s.GetRoblox(name, os.Stdout)
+		if err != nil {
+			return err
+		}
 		if in.App.Note != "" {
 			fmt.Printf("note: %s\n", in.App.Note)
 		}

@@ -84,11 +84,12 @@ func (g *gui) build() {
 	add.Importance = widget.HighImportance
 	reload := widget.NewButtonWithIcon("", theme.ViewRefreshIcon(), g.refresh)
 	arm := widget.NewButtonWithIcon("ARM64", theme.ComputerIcon(), func() { g.showArm64(false, nil) })
+	roblox := widget.NewButtonWithIcon("Get Roblox", theme.DownloadIcon(), g.showGetRoblox)
 	title := widget.NewLabelWithStyle("Your apps", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	bar := container.NewBorder(nil, nil, title, container.NewHBox(reload, arm, add))
+	bar := container.NewBorder(nil, nil, title, container.NewHBox(reload, arm, roblox, add))
 
 	g.grid = container.NewGridWrap(fyne.NewSize(230, 206))
-	hint := widget.NewLabel("No apps yet.\nAdd an APK or an .apkm/.apks/.xapk bundle with \"Add app\",\nor drop the file onto this window.")
+	hint := widget.NewLabel("No apps yet.\nAdd an APK or an .apkm/.apks/.xapk bundle with \"Add app\",\nor drop the file onto this window. \"Get Roblox\" downloads Roblox.")
 	hint.Alignment = fyne.TextAlignCenter
 	g.empty = container.NewCenter(hint)
 	g.body = container.NewStack(container.NewVScroll(g.grid), g.empty)
@@ -664,6 +665,58 @@ func (g *gui) showArm64(setupNow bool, then func()) {
 	if setupNow {
 		update.OnTapped()
 	}
+}
+
+// showGetRoblox opens the window that downloads Roblox into a new instance.
+func (g *gui) showGetRoblox() {
+	w := g.app.NewWindow("Get Roblox")
+	name := widget.NewEntry()
+	name.SetText(g.store.SuggestName("com.roblox.client"))
+	note := widget.NewLabel("Downloads the newest Roblox (about 150 MB) and checks it against Roblox's " +
+		"own signature, so only the real Roblox gets in. When there is no PC version, the phone " +
+		"version comes instead: it runs in the ARM64 mode, which needs the ARM64 emulator.")
+	note.Wrapping = fyne.TextWrapWord
+	note.Importance = widget.LowImportance
+	out := widget.NewTextGrid()
+	scroll := container.NewScroll(out)
+	scroll.Hide()
+	busy := widget.NewProgressBarInfinite()
+	busy.Hide()
+	var get *widget.Button
+	get = widget.NewButtonWithIcon("Download", theme.DownloadIcon(), func() {
+		get.Disable()
+		name.Disable()
+		busy.Show()
+		scroll.Show()
+		log := &guiWriter{show: func(s string) {
+			out.SetText(s)
+			scroll.ScrollToBottom()
+		}}
+		go func() {
+			in, err := g.store.GetRoblox(strings.TrimSpace(name.Text), log)
+			fyne.Do(func() {
+				busy.Hide()
+				get.Enable()
+				name.Enable()
+				if err != nil {
+					dialog.ShowError(err, w)
+					return
+				}
+				g.refresh()
+				msg := in.Name + " is ready: Roblox " + in.App.VersionName + "."
+				if in.Arm64 && !g.store.Arm64Status().Installed {
+					msg += "\nIt runs in the ARM64 mode: set up the ARM64 emulator before playing."
+				}
+				dialog.ShowInformation("Roblox is ready", msg, w)
+			})
+		}()
+	})
+	get.Importance = widget.HighImportance
+	form := container.NewBorder(nil, nil, widget.NewLabel("Name"), get, name)
+	top := container.NewVBox(note, form, busy)
+	w.SetContent(container.NewBorder(container.NewPadded(top), nil, nil, nil, scroll))
+	w.Resize(fyne.NewSize(720, 480))
+	w.Show()
 }
 
 // guiWriter collects a command's output and shows its end in the window,
