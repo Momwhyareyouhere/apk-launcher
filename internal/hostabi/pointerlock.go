@@ -27,7 +27,7 @@ import (
 var pointerLocked atomic.Bool
 
 // cursorHidden is set while the system cursor is hidden over the window for
-// another reason than a lock: in a game the engine draws its own cursor
+// another reason than a lock: the engine draws its own cursor
 // (Cursors/KeyboardMouse/ArrowCursor), and the desktop's arrow on top of it
 // would make two.
 var cursorHidden atomic.Bool

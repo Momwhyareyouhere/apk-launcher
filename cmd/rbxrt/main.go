@@ -21,9 +21,12 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+
+	"apk-launcher/internal/hostabi"
 )
 
 func main() {
+	hostabi.WithoutAsyncPreemption()
 	// The engine asks "am I on the thread that set me up?" with pthread_self
 	// and, if the answer is no, hands the work to that thread and blocks until
 	// it runs. Go may otherwise move this goroutine between OS threads at a

@@ -432,6 +432,8 @@ func wlOnGlobal(data, registry, name, iface, version uintptr) {
 		}
 	case "wl_shm":
 		wl.shmName = uintptr(uint32(name))
+	case "wl_subcompositor":
+		wlOverlay.subcompositorName = uintptr(uint32(name))
 	case "zxdg_decoration_manager_v1":
 		wl.decorationMgrName = uintptr(uint32(name))
 	default:

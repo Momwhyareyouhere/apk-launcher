@@ -3,6 +3,7 @@ package hostabi
 import (
 	"image"
 	"image/draw"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -36,8 +37,12 @@ var glPixelStore = [][2]uintptr{
 // pixels, and where its top left corner goes; nil for none.
 type OverlayFunc func(w, h int) (img *image.RGBA, x, y int)
 
+// overlayFunc is what SetOverlay got, for the Vulkan path (overlay_wayland.go).
+var overlayFunc atomic.Pointer[OverlayFunc]
+
 // SetOverlay draws f's picture over every frame. f runs on the render thread.
 func SetOverlay(f OverlayFunc) {
+	overlayFunc.Store(&f)
 	var gl struct {
 		getInt, bindFB, read, genTex, bindTex, texImage, genFB, attach, blit,
 		enable, disable, isEnabled, bindBuf, store, delTex, delFB uintptr

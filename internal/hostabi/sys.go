@@ -616,7 +616,12 @@ func goNanosleep(req, rem uintptr) int {
 	if req != 0 {
 		sec := *(*int64)(unsafe.Pointer(req))
 		nsec := *(*int64)(unsafe.Pointer(req + 8))
-		time.Sleep(time.Duration(sec)*time.Second + time.Duration(nsec))
+		// In the kernel directly: Go's timers wake a thread through others,
+		// which costs more and comes late.
+		ts := [2]int64{sec, nsec}
+		for int64(rawSysNoEnter(syscall.SYS_NANOSLEEP, uintptr(unsafe.Pointer(&ts[0])), uintptr(unsafe.Pointer(&ts[0])), 0)) == -int64(syscall.EINTR) {
+			deliverSignals()
+		}
 	}
 	deliverSignals()
 	return 0
@@ -1056,6 +1061,9 @@ func goPthreadSelf() uintptr {
 	gsMu.Unlock()
 	id := pthreadID(g, gs)
 	noteSigThread(id)
+	if fastTLS && gs != nil && gs.base == *(*uintptr)(unsafe.Pointer(g)) {
+		*(*uintptr)(unsafe.Pointer(gs.base - guestSelfSlot)) = id // for fastCode
+	}
 	return id
 }
 
@@ -1142,6 +1150,7 @@ func goPthreadKeyDelete(key uintptr) int {
 			atomic.StoreUintptr(&s.value, 0)
 		}
 	}
+	fastTLSDrop(uint32(key))
 	return 0
 }
 
@@ -1418,7 +1427,9 @@ func goPthreadSetspecific(key, val uintptr) int {
 		}
 		return 0
 	}
-	tlsSetLocked(getg(), uint32(key), val)
+	g := getg()
+	tlsSetLocked(g, uint32(key), val)
+	fastTLSSet(g, uint32(key), val)
 	return 0
 }
 
@@ -1541,6 +1552,10 @@ func releaseThreadLocal(g uintptr) {
 			}
 		}
 	}
+	gsMu.Lock()
+	gs := gsMap[g]
+	gsMu.Unlock()
+	fastTLSClear(gs)
 	tlsStore.dtorMu.Lock()
 	dtors := make(map[uint32]uintptr, len(tlsStore.dtors))
 	for key, dtor := range tlsStore.dtors {
@@ -1581,7 +1596,6 @@ func releaseThreadLocal(g uintptr) {
 	releaseEnvSlot(g)
 
 	gsMu.Lock()
-	gs := gsMap[g]
 	delete(gsMap, g)
 	gsMu.Unlock()
 	gs.release()

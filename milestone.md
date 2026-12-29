@@ -135,7 +135,7 @@ What it took, on top of milestone 11:
   laid the whole UI out at zero size (no UI draw calls at all). The same zeros
   caused the `DFFlagUseVisBugChecks` divide-by-zero and the intermittent crashes
   with `FFlagSlowDownRendering` - both gone.
-- **Live client settings by default.** The boot fetches the AndroidApp flags
+- **Live client settings by default.** The boot fetches the GoogleAndroidApp flags
   from `clientsettingscdn.roblox.com` (cached; `RBXRT_OFFLINE=1` skips the fetch).
   With them the Lua app draws its own start screen (`FIntLuaAppLoginMethod=1`);
   with the built-in defaults it waits for a native Java login screen.
@@ -154,7 +154,8 @@ What it took, on top of milestone 11:
 
 ## Joining games
 
-Joining a game works (signed in with Quick Sign-in). Two fixes got there:
+Joining a game works, and so does moving on to another place from inside one
+(teleports). Checked on 29 December 2026 with Roblox 2.750. The fixes:
 
 - **pthread_self.** The engine stores its main thread's `pthread_t` and
   compares it with `pthread_self()` to decide whether to run queued work or
@@ -166,6 +167,40 @@ Joining a game works (signed in with Quick Sign-in). Two fixes got there:
   app's own format, from `RobloxApplication` in the dex:
   `Mozilla/5.0 (<ram>MB; <w>x<h>; ...) ... ROBLOX Android App <version> Phone Hybrid()`,
   filled with rbxrt's display geometry and device name.
+- **Start-up order.** With a saved login, `nativeAppBridgeStartLuaAppDM` (which
+  prepares the app for its user) must come before
+  `nativeAppBridgeV2StartAppWithParams`. The other way round the engine's stage
+  goes back from `LuaApp` to `InitializedLuaApp`; joining then skips
+  `pauseLuaApp` and never gets past "Joining server" (2.748), or freezes the
+  main thread (2.750). The engine log shows it: `launchUGCGame: (stage:...)`.
+- **Application name.** The app calls itself `GoogleAndroidApp` to Roblox's
+  settings service (`nativeOverrideChannelPlatformName2`, the last argument of
+  `nativeInitClientSettings`, and the settings URL). Under `AndroidApp` the
+  script updates (`v2/ota-version`) are refused with HTTP 400.
+- **App version.** Those updates compare `nativeSetRobloxVersion` with their
+  newest allowed version; unset, the engine aborts in `stoull`.
+- **Files opened from a descriptor.** `fdopen` gave a FILE that `fread` and
+  `fseek` did not know, so the engine could not read its shader packs through
+  the asset manager.
+
+## Speed
+
+On a 4-core Pentium N6000 with Intel graphics the app's pages run at 60 fps and
+RetroStudio at 60 fps, with a join in 2.4 s. The start page for 38 s takes
+9.1 s of CPU time, 29.5 s before. What made the difference:
+
+- **Futex wake-ups.** A `FUTEX_WAKE_BITSET` without a bitset woke nobody, so
+  waiting threads slept until their time-out.
+- **Go's preemption signals** are off (`WithoutAsyncPreemption`): Go kept
+  signalling threads that were asleep in engine code.
+- **Direct calls.** Memory, maths and clock functions go straight to the PC's
+  libc (`direct.go`) instead of through Go.
+- **The engine's Vulkan renderer** runs on the PC's Vulkan (`vulkan.go`).
+- **Input** wakes the main loop at once (`WaitInput`).
+- **Assets** are mapped and released again (`asset.go`). They were read into the
+  Go heap, which is never collected (`gcinhibit.go`): 1.7 GB after a few minutes
+  in a game, so a PC with 4 GB swapped and stuttered. In a game the heap still
+  grows by about 0.3 MB a second.
 
 ## Game audio
 
@@ -198,11 +233,9 @@ Mouse lock: the Java app polls
 the pointer while it returns true (first person, Shift Lock). rbxrt polls it
 every frame and locks the pointer (Wayland pointer constraints + relative
 pointer, or an X11 grab with warping); the engine then gets the motion as the
-`dx, dy` of `nativePassMouseMove`. In a game the engine draws its own cursor,
-so the desktop cursor is hidden over the window from
-`NativeHelper.gameActivity_onExperienceStart` until the game is left
-(`gameActivity_onExperienceStop` or `NativeGLJavaInterface.gameDidLeave`;
-leaving through the in-game menu sends only the latter).
+`dx, dy` of `nativePassMouseMove`. The engine draws its own cursor on every
+page, so the desktop cursor is hidden over the window from the first mouse
+movement after `gameActivity_onAppReady`.
 
 GameActivity's `onTouchEventNative` accepts events but the app ignores them;
 Roblox does not read input from the native-app-glue queue.
@@ -268,15 +301,13 @@ roughly 60 times that natively, so under one frame per second.
 - At start-up the Lua app briefly assumes a signed-in user, gets 401 from
   `app-launch-info`, and polls `friends/v1/users/0/friends/online` until
   rate-limited (429) when nobody is signed in.
-- The engine's own Vulkan renderer does not load ("Unable to load Vulkan API");
-  it falls back to GLES, which runs on Vulkan through zink anyway.
-- After leaving a game the app can stop responding to input while it keeps
-  rendering. Not yet diagnosed: `kill -USR1 <pid>` prints where the Java main
-  loop is, every goroutine's Go stack and every guest thread's frame chain.
+- `kill -USR1 <pid>` prints where every guest thread is, but the goroutine dump
+  after it now hangs the process: it stops the world, which needs the preemption
+  signals that are off.
 - The microphone is not supported (input streams are refused).
 - No hardware video decoding: `AMediaCodec` reports no codec, as a device
   without one does.
 
-Current focus: the unresponsive app after leaving a game; the ARM64 mode's speed.
+Current focus: the ARM64 mode's speed.
 
 Last updated: 2026-12-08

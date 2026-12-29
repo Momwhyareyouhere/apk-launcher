@@ -366,6 +366,9 @@ func Lookup(name string) (addr uintptr, implemented bool) {
 	}
 	if fn, ok := hostFuncs[name]; ok {
 		a := mkThunk(funcAddr(fn))
+		if debugCalls {
+			a = countCall(name, a)
+		}
 		symCache[name] = a
 		arenaMakeExec()
 		return a, true

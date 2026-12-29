@@ -345,14 +345,14 @@ func goCondDestroy(cond uintptr) int { return 0 }
 //go:noinline
 func goCondSignal(cond uintptr) int {
 	atomic.AddUint32(futexWord(cond), 1)
-	futexDo(cond, futexOpWake, 1, 0)
+	futexDo(cond, futexOpWake|futexPrivate, 1, 0)
 	return 0
 }
 
 //go:noinline
 func goCondBroadcast(cond uintptr) int {
 	atomic.AddUint32(futexWord(cond), 1)
-	futexDo(cond, futexOpWake, 1<<31-1, 0)
+	futexDo(cond, futexOpWake|futexPrivate, 1<<31-1, 0)
 	return 0
 }
 
@@ -367,7 +367,7 @@ var (
 func goCondWait(cond, mutex uintptr) int {
 	v := atomic.LoadUint32(futexWord(cond))
 	depth := mutexUnlockForWait(mutex)
-	futexDo(cond, futexOpWait, uintptr(v), 0)
+	futexDo(cond, futexOpWait|futexPrivate, uintptr(v), 0)
 	mutexRelockAfterWait(mutex, depth)
 	return 0
 }
@@ -378,13 +378,13 @@ func goCondTimedwait(cond, mutex, abstime uintptr) int {
 	depth := mutexUnlockForWait(mutex)
 	var e syscall.Errno
 	if abstime == 0 {
-		e = futexDo(cond, futexOpWait, uintptr(v), 0)
+		e = futexDo(cond, futexOpWait|futexPrivate, uintptr(v), 0)
 	} else {
 		// FUTEX_WAIT_BITSET takes an absolute deadline on CLOCK_MONOTONIC
 		// unless FUTEX_CLOCK_REALTIME is given. Reading a monotonic deadline
 		// as realtime put it decades in the past, so every steady_clock wait
 		// timed out at once and the engine's timers never ran as scheduled.
-		op := uintptr(futexOpWaitBitset)
+		op := uintptr(futexOpWaitBitset | futexPrivate)
 		if *condClock(cond) != clockMonotonic {
 			op |= futexClockRealtime
 		}
@@ -410,6 +410,7 @@ const (
 	futexOpWait         = 0          // FUTEX_WAIT
 	futexOpWake         = 1          // FUTEX_WAKE
 	futexOpWaitBitset   = 9          // FUTEX_WAIT_BITSET
+	futexOpWakeBitset   = 10         // FUTEX_WAKE_BITSET
 	futexClockRealtime  = 256        // FUTEX_CLOCK_REALTIME
 	futexBitsetMatchAny = 0xffffffff // FUTEX_BITSET_MATCH_ANY
 	futexPrivate        = 128        // FUTEX_PRIVATE_FLAG

@@ -11,11 +11,17 @@ import (
 )
 
 // The Android app fetches its ClientAppSettings (the fast flags for the
-// "AndroidApp" application) from Roblox's public settings CDN and hands them
+// settingsApplication) from Roblox's public settings CDN and hands them
 // to nativeInitClientSettings. The engine's behaviour depends on them: with
 // the built-in defaults, for example, the Lua app hands login to a native Java
 // screen instead of drawing its own (FIntLuaAppLoginMethod=1 on the CDN).
-const clientSettingsURL = "https://clientsettingscdn.roblox.com/v2/settings/application/AndroidApp"
+const clientSettingsURL = "https://clientsettingscdn.roblox.com/v2/settings/application/" + settingsApplication
+
+// settingsApplication is the application the Android app names itself to
+// Roblox's settings service. Under another name ("AndroidApp") the script
+// updates are refused and the settings do not match the app, and joining a
+// game then waits forever.
+const settingsApplication = "GoogleAndroidApp"
 
 // clientSettingsJSON returns the payload for nativeInitClientSettings:
 // {"applicationSettings":{...}}. The flags come from the CDN, as on a device

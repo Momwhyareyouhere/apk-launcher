@@ -92,6 +92,13 @@ func goSyscall(number, a1, a2, a3, a4, a5 uintptr) uintptr {
 	if sp := guestCapturedRSP(); sp != 0 {
 		a6 = *(*uintptr)(unsafe.Pointer(sp + 8))
 	}
+	// Code on one of the engine's fibers has its SP outside the guest stack, so
+	// guestCapturedRSP declines and the bitset is unknown. A bitset of 0 is
+	// always EINVAL: such a wake was lost, and the sleeper went on only when a
+	// signal happened to interrupt its wait.
+	if op := a2 & 0x7f; number == 202 && uint32(a6) == 0 && (op == futexOpWaitBitset || op == futexOpWakeBitset) {
+		a6 = futexBitsetMatchAny
+	}
 	if debugFutex && number == 202 {
 		// Trace the wait/wake protocol itself. A thread that blocks in futex
 		// only makes progress when another thread issues the matching wake; if
@@ -99,8 +106,9 @@ func goSyscall(number, a1, a2, a3, a4, a5 uintptr) uintptr {
 		// lost wakeup in this runtime or the engine never reaching the signaler.
 		n := atomic.AddUint64(&futexCallCount, 1)
 		if n <= 500000 {
-			fmt.Fprintf(os.Stderr, "rbxrt: futex%06d uaddr=%#x op=%#x val=%#x to=%#x val3=%#x\n",
-				n, a1, a2, a3, a4, a6)
+			rp, _ := guestCapture()
+			fmt.Fprintf(os.Stderr, "rbxrt: futex%06d uaddr=%#x op=%#x val=%#x to=%#x val3=%#x sp=%#x stack=%#x tid=%d caller=%s\n",
+				n, a1, a2, a3, a4, a6, guestCapturedRSP(), *(*uintptr)(unsafe.Pointer(getg())), syscall.Gettid(), guestAddr(rp))
 		}
 	}
 	if debugWait && number == 202 && a4 != 0 && (a2&0x7f == futexOpWait || a2&0x7f == futexOpWaitBitset) {

@@ -31,7 +31,7 @@ type fastFileSlot struct {
 	used atomic.Uint32
 }
 
-var fastFiles [64]fastFileSlot
+var fastFiles [1024]fastFileSlot
 
 var (
 	fileRegMu sync.Mutex
@@ -80,12 +80,33 @@ func lookupFile(p uintptr) *cFile {
 
 //go:nosplit
 func lookupFastFile(p uintptr) *cFile {
-	for i := range &fastFiles {
-		if uintptr(unsafe.Pointer(&fastFiles[i].cf)) == p && fastFiles[i].used.Load() != 0 {
-			return &fastFiles[i].cf
-		}
+	const size = unsafe.Sizeof(fastFileSlot{})
+	off := p - uintptr(unsafe.Pointer(&fastFiles[0].cf))
+	if off >= size*uintptr(len(fastFiles)) || off%size != 0 {
+		return nil
+	}
+	if s := &fastFiles[off/size]; s.used.Load() != 0 {
+		return &s.cf
 	}
 	return nil
+}
+
+// newFastFile gives fd a FILE, 0 when all are in use. It must not allocate:
+// fopen runs with the guest stack installed as g.stack.
+func newFastFile(fd int, append bool) uintptr {
+	for i := range &fastFiles {
+		s := &fastFiles[i]
+		if s.used.CompareAndSwap(0, 1) {
+			s.cf.fd = fd
+			s.cf.owned = true
+			s.cf.ungot = -1
+			s.cf.eof, s.cf.err = false, false
+			s.cf.append = append
+			return uintptr(unsafe.Pointer(&s.cf))
+		}
+	}
+	setErrno(int32(syscall.EMFILE))
+	return 0
 }
 
 func dropFile(p uintptr) {
@@ -146,18 +167,11 @@ func goFopen(path, mode uintptr) uintptr {
 		setErrno(int32(-int64(fd)))
 		return 0
 	}
-	for i := range &fastFiles {
-		s := &fastFiles[i]
-		if s.used.CompareAndSwap(0, 1) {
-			s.cf.fd = int(fd)
-			s.cf.owned = true
-			s.cf.ungot = -1
-			s.cf.append = flags&syscall.O_APPEND != 0
-			return uintptr(unsafe.Pointer(&s.cf))
-		}
+	f := newFastFile(int(fd), flags&syscall.O_APPEND != 0)
+	if f == 0 {
+		rawSysNoEnter(3, fd, 0, 0)
 	}
-	rawSysNoEnter(3, fd, 0, 0)
-	return 0
+	return f
 }
 
 //go:nosplit
@@ -198,10 +212,12 @@ func openFlagsGuest(mode uintptr) (int, bool) {
 
 //go:noinline
 func goFdopen(fd, mode uintptr) uintptr {
-	if _, ok := openFlags(cstr(mode)); !ok {
+	flags, ok := openFlagsGuest(mode)
+	if !ok {
+		setErrno(int32(syscall.EINVAL))
 		return 0
 	}
-	return registerFile(&cFile{fd: int(fd), ungot: -1})
+	return newFastFile(int(fd), flags&syscall.O_APPEND != 0)
 }
 
 //go:noinline

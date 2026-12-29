@@ -135,6 +135,9 @@ func IsVirtualLibrary(h uintptr) bool {
 // VirtualSymbol resolves dlsym on a runtime-provided library: only names the
 // runtime really implements.
 func VirtualSymbol(name string) (uintptr, bool) {
+	if a, ok := vulkanSymbol(name); ok {
+		return a, true
+	}
 	a, implemented := Lookup(name)
 	return a, implemented
 }

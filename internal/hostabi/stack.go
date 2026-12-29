@@ -82,7 +82,7 @@ var (
 )
 
 func allocGuestStack() *guestStack {
-	size := guestStackSize + guestGuardSize
+	size := fastTLSSize + guestGuardSize + guestStackSize // see direct.go for the first part
 	b, err := syscall.Mmap(-1, 0, size,
 		syscall.PROT_READ|syscall.PROT_WRITE,
 		syscall.MAP_PRIVATE|syscall.MAP_ANON|syscall.MAP_NORESERVE)
@@ -90,7 +90,7 @@ func allocGuestStack() *guestStack {
 		panic("hostabi: cannot allocate guest stack: " + err.Error())
 	}
 	mem := uintptr(unsafe.Pointer(&b[0]))
-	base := mem + guestGuardSize
+	base := mem + fastTLSSize + guestGuardSize
 	top := base + guestStackSize
 	return &guestStack{base: base, top: top, sp: top &^ 15, mem: mem, memSize: size}
 }

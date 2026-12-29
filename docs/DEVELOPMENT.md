@@ -71,8 +71,10 @@ the instance's paths filled in.
    focus, insets, surface created/changed/redraw.
 5. **Java boot** (`javaBootKick` in `cmd/rbxrt/load.go`). The calls the Java app
    makes at start: native flags, `nativeGameGlobalInit`, base URL, storage
-   directories, device info, client settings (fetched live from Roblox's CDN),
-   cookie handler and saved session, `InitWithParams`, `StartAppWithParams`.
+   directories, app version, device info, client settings (fetched live from
+   Roblox's CDN), cookie handler and saved session, `InitWithParams`, with a
+   login `nativeAppBridgeStartLuaAppDM`, and `StartAppWithParams`. The order of
+   the last two matters: see "Joining games" in milestone.md.
    `InitParams.userAgent` has the Android app's format (`... ROBLOX Android
    App <version> Phone Hybrid()`): Roblox refuses to let any other client
    join a game.
@@ -113,6 +115,11 @@ sits between the engine and the driver.
 - **Two translated calls.** `eglGetDisplay` returns the display of the platform
   the window was opened on, and `eglCreateWindowSurface` maps the engine's
   `ANativeWindow` to the `wl_egl_window`/XID Mesa expects (`gfx.go`).
+- **Vulkan.** On Wayland the engine uses its own Vulkan renderer: rbxrt hands
+  it the PC's `libvulkan` and turns its Android surface into a Wayland one
+  (`vulkan.go`). `RBXRT_RENDERER=gl` goes back to the GL renderer, which X11
+  and `RBXRT_SHOT` always use; `RBXRT_PRESENT_MODE=immediate|fifo` picks how
+  frames are shown. The rest of this section is about GL.
 - **Driver.** Mesa's zink (GL on Vulkan) by default; `RBXRT_GFX_BACKEND=mesa`
   uses Mesa's own GL driver, and `MESA_LOADER_DRIVER_OVERRIDE` always wins.
 
@@ -133,9 +140,8 @@ engine, and rbxrt makes the same calls (`cmd/rbxrt/input.go`):
   while it is true the pointer is locked (`internal/hostabi/pointerlock.go`:
   Wayland pointer constraints and relative pointer, or an X11 grab) and its
   motion goes out as the `dx, dy` of `nativePassMouseMove`
-- cursor: in a game the engine draws its own, so the desktop cursor is hidden
-  over the window from `gameActivity_onExperienceStart` until the game is left
-  (`gameActivity_onExperienceStop` or `gameDidLeave`)
+- cursor: the engine draws its own, so the desktop cursor is hidden over the
+  window from the first mouse movement after `gameActivity_onAppReady`
 - keys: `NativeGLInterface.nativePassKeyEvent(down, scanCode, keyCode, repeat)`
 - text boxes: the engine calls `showKeyboard(box)`/`hideKeyboard()`; while a
   box is focused, edits go to `syncTextboxTextAndCursorPosition2(text, cursor)`
@@ -275,6 +281,10 @@ RBXRT_DEBUG_JNI=1       JNI call trace (first 300; raise with RBXRT_JNI_TRACE_LI
 RBXRT_DEBUG_GFX=1       window, EGL and per-frame GL call counts
 RBXRT_DEBUG_INPUT=1     every mouse/key/text event sent to the engine
 RBXRT_DEBUG_FPS=1       frames per second and the slowest frame, once a second
+RBXRT_DEBUG_HEAP=<file> on kill -USR1, save what rbxrt itself has allocated (for
+                        go tool pprof -sample_index=alloc_space)
+RBXRT_DEBUG_CALLS=1     which system functions the engine calls most
+RBXRT_NO_DIRECT=1       send every system function through Go again
 RBXRT_DEBUG_AUDIO=1     AAudio streams (open, start, stop, errors) and a
                         once-a-second summary of the samples the engine writes
 RBXRT_DEBUG_DL=1        every dlopen/dlsym and its result

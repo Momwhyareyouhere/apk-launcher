@@ -216,6 +216,12 @@ func utf16Len(r []rune) (n int) {
 // textDrawer draws the focused text box's text. It is used by the render
 // thread only.
 type textDrawer struct {
+	last struct { // what frame showed last
+		info   textBoxInfo
+		text   string
+		cursor int
+		img    *image.RGBA
+	}
 	fonts map[int]rbxFont
 	face  font.Face
 	size  float64
@@ -242,7 +248,14 @@ func (d *textDrawer) frame(int, int) (*image.RGBA, int, int) {
 	info, cursor := b.info, b.cursor
 	text := append([]rune(nil), b.text...)
 	b.mu.Unlock()
-	return d.draw(info, text, cursor), int(info.x), int(info.y)
+	// Drawn once per change, not per frame: nothing frees the pictures (the
+	// garbage collector is off), and the Vulkan overlay sends each to the
+	// compositor.
+	if last := &d.last; last.img == nil || last.info != info || last.cursor != cursor || last.text != string(text) {
+		last.info, last.cursor, last.text = info, cursor, string(text)
+		last.img = d.draw(info, text, cursor)
+	}
+	return d.last.img, int(info.x), int(info.y)
 }
 
 // draw makes the picture of a text box's contents, nil when it cannot.

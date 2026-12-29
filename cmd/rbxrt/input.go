@@ -122,26 +122,21 @@ func inputDriver(im *loader.Image) func() {
 	if textFn != 0 && syncFn != 0 && returnFn != 0 {
 		setupTextInput()
 	}
-	// In a game the engine draws its own cursor, so the desktop's is hidden
-	// over the window from the experience's start until it is left; the
-	// app's menus draw none.
-	var inGame atomic.Bool
-	hostabi.SetFakeMethodFunc(classNativeHelper, "gameActivity_onExperienceStart", func() uintptr {
-		inGame.Store(true)
+	// The engine draws its own cursor, in the app's menus, while joining and in
+	// games, from the first mouse movement after the app has started. From then
+	// on the desktop's is hidden over the window: there would be two.
+	var appReady atomic.Bool
+	hostabi.SetFakeMethodFunc(classNativeHelper, "gameActivity_onAppReady", func() uintptr {
+		appReady.Store(true)
 		return 0
 	})
-	left := func() uintptr {
-		inGame.Store(false)
-		return 0
-	}
-	hostabi.SetFakeMethodFunc(classNativeHelper, "gameActivity_onExperienceStop", left)
 	// Leaving with the in-game menu's Leave button reports only this one.
 	// The Java app answers it by telling the engine to leave (see leaveFn),
 	// on its main thread: here, the next main-loop step.
 	var pendingLeave atomic.Bool
 	hostabi.SetFakeMethodFunc(classGLJava, "gameDidLeave", func() uintptr {
 		pendingLeave.Store(true)
-		return left()
+		return 0
 	})
 	go replayInput(os.Getenv("RBXRT_INPUT_REPLAY"))
 
@@ -173,7 +168,6 @@ func inputDriver(im *loader.Image) func() {
 				hostabi.SetPointerLocked(locked)
 			}
 		}
-		hostabi.SetCursorHidden(inGame.Load())
 		if box := textBoxToCheck(); box != 0 && infoFn != 0 {
 			hostabi.CallGuestInt3(infoFn, env, glCls, box) // the answer comes to setupTextInput
 		}
@@ -185,6 +179,9 @@ func inputDriver(im *loader.Image) func() {
 				case hostabi.PointerMove:
 					hostabi.CallGuestWide(moveFn, []uintptr{env, inputCls}, x, y, x-lastX, y-lastY)
 					lastX, lastY = x, y
+					if appReady.Load() {
+						hostabi.SetCursorHidden(true)
+					}
 				case hostabi.PointerRelative:
 					// A captured pointer has no position of its own: the
 					// engine gets the motion, at the last position it saw.

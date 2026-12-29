@@ -136,6 +136,28 @@ func PollInput() []InputEvent {
 	return ev
 }
 
+// WaitInput sleeps until the display server has sent something, for between min
+// and max: input reaches the engine soon after it happens, not at the next
+// fixed step.
+func WaitInput(min, max time.Duration) {
+	time.Sleep(min)
+	if gfx.platform != "wayland" {
+		time.Sleep(max - min)
+		return
+	}
+	input.mu.Lock()
+	queued := len(input.events)
+	input.mu.Unlock()
+	if queued > 0 { // the render thread read some
+		return
+	}
+	pfd := struct {
+		fd             int32
+		events, revent int16
+	}{fd: int32(wl.fd), events: 1} // POLLIN
+	syscall.RawSyscall(syscall.SYS_POLL, uintptr(unsafe.Pointer(&pfd)), 1, uintptr((max-min)/time.Millisecond))
+}
+
 // pumpMu serializes reading the display connection: the main loop
 // (PollInput) and the render thread (eglSwapBuffers) both pump it.
 var pumpMu sync.Mutex

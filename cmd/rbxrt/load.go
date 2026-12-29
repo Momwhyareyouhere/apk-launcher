@@ -7,6 +7,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -95,10 +96,12 @@ func cmdLoad(args []string) error {
 			fmt.Fprintf(os.Stderr, "rbxrt: graphics: %v\n", err)
 			fmt.Fprintf(os.Stderr, "rbxrt: graphics: gl*/egl* calls will abort by name\n")
 		} else {
+			hostabi.UseVulkan()
 			w, h := hostabi.WindowSize()
 			fmt.Printf("graphics: %s window bound to libEGL/libGLESv2 (%dx%d), Mesa will render\n", hostabi.DisplayPlatform(), w, h)
 		}
 	}
+	hostabi.UseDirectCalls()
 	im, err := loader.Load(b, loader.Options{Trace: tracing})
 	if err != nil {
 		return err
@@ -491,6 +494,29 @@ func javaBootKick(im *loader.Image) (pump func() int) {
 	stopWatchdog := bootWatchdog(im)
 	defer stopWatchdog()
 
+	// RobloxApplication.onCreate, right after loading the engine: the app's
+	// assets, then its storage. Without the second the engine has no
+	// LocalStorageManager.
+	dirs := map[string]string{}
+	for _, d := range []string{"files", "cache", "external"} {
+		dirs[d] = filepath.Join(rbxrtDataDir(), d)
+		if err := os.MkdirAll(dirs[d], 0o755); err != nil {
+			fmt.Fprintf(os.Stderr, "rbxrt: create %s directory: %v\n", d, err)
+		}
+	}
+	assets := hostabi.NewFakeObject(classAssetManager)
+	const classAssetSetup, classStorageManager = "com/roblox/client/JNIAAssetManagerSetup", "com/roblox/client/LocalStorageManager"
+	callOther(classAssetSetup, "initNative", assets)
+	hostabi.SetFakeMethodFunc(classStorageManager, "getAllocatableBytes", func() uintptr {
+		var st syscall.Statfs_t
+		if err := syscall.Statfs(rbxrtDataDir(), &st); err != nil {
+			return 0
+		}
+		return uintptr(st.Bavail) * uintptr(st.Bsize)
+	})
+	callArgs(classStorageManager, "initStorageManagerNativeV3",
+		env, hostabi.NewFakeObject(classStorageManager), assets,
+		hostabi.NewJavaString(dirs["files"]), hostabi.NewJavaString(dirs["cache"]))
 	// Android initializes the native flag provider from its preferences in
 	// Application.onCreate, before any activity native runs. Since 2.748,
 	// nativeGameGlobalInit hands the app-bridge global init to a worker that
@@ -506,22 +532,22 @@ func javaBootKick(im *loader.Image) (pump func() int) {
 		hostabi.NewJavaString("https://www.roblox.com"), hostabi.NewJavaString("https://api.roblox.com"))
 	callOther("com/roblox/engine/jni/NativeSettingsInterface", "nativeSetRobloxChannel",
 		hostabi.NewJavaString("production"))
+	// The name the engine asks Roblox's settings and script updates by.
+	callOther("com/roblox/engine/jni/NativeSettingsInterface", "nativeOverrideChannelPlatformName2",
+		hostabi.NewJavaString(settingsApplication))
 	// The app's storage locations, as Android's Context reports them
 	// (getFilesDir, getCacheDir, getExternalFilesDir). Under the live flags
 	// RbxStorage needs a cache directory and throws "Path does not exist"
 	// (an RBXCRASH) if it was never set.
 	settingsCls := hostabi.FindClassHandle("com/roblox/engine/jni/NativeSettingsInterface")
-	dirs := map[string]string{}
-	for _, d := range []string{"files", "cache", "external"} {
-		dirs[d] = filepath.Join(rbxrtDataDir(), d)
-		if err := os.MkdirAll(dirs[d], 0o755); err != nil {
-			fmt.Fprintf(os.Stderr, "rbxrt: create %s directory: %v\n", d, err)
-		}
-	}
 	callArgs("com/roblox/engine/jni/NativeSettingsInterface", "nativeSetFilesDirectory",
 		env, settingsCls, hostabi.NewJavaString(dirs["files"]))
 	callArgs("com/roblox/engine/jni/NativeSettingsInterface", "nativeSetCacheDirectory",
 		env, settingsCls, hostabi.NewJavaString(dirs["cache"]))
+	// The app's version, which the engine compares with the newest one a script
+	// update allows. Unset, it is an empty string there and the update crashes.
+	callArgs("com/roblox/engine/jni/NativeSettingsInterface", "nativeSetRobloxVersion",
+		env, settingsCls, hostabi.NewJavaString(activeProfile.versionName()))
 	callArgs("com/roblox/engine/jni/NativeSettingsInterface", "nativeSetExternalDirectory",
 		env, settingsCls, hostabi.NewJavaString(dirs["external"]))
 	callArgs("com/roblox/engine/jni/NativeSettingsInterface", "nativeSetBaseDataDirectories",
@@ -547,11 +573,22 @@ func javaBootKick(im *loader.Image) (pump func() int) {
 	} {
 		hostabi.SetFakeField(classDeviceInfo, field, hostabi.NewJavaString(value))
 	}
+	// android.os.Build, which the engine reads itself when a game is joined. No
+	// Android leaves these null. They name this runtime too, not a phone.
+	for field, value := range map[string]string{
+		"BOARD": "rbxrt", "BOOTLOADER": "unknown", "BRAND": "rbxrt", "DEVICE": "rbxrt",
+		"DISPLAY": "rbxrt", "HARDWARE": "rbxrt", "HOST": "rbxrt", "ID": "rbxrt",
+		"MANUFACTURER": "rbxrt", "MODEL": "rbxrt", "PRODUCT": "rbxrt",
+		"TAGS": "rbxrt", "TYPE": "user", "USER": "rbxrt",
+		"FINGERPRINT": "rbxrt/rbxrt/rbxrt:" + androidRelease + "/rbxrt/" + activeProfile.version + ":user/rbxrt",
+	} {
+		hostabi.SetFakeField("android/os/Build", field, hostabi.NewJavaString(value))
+	}
 	callArgs("com/roblox/engine/jni/NativeSettingsInterface", "nativeSetDeviceInfo",
 		env, settingsCls, hostabi.NewFakeObject(classDeviceInfo))
 	callArgs("com/roblox/engine/jni/NativeGLInterface", "nativeInitClientSettings",
 		env, cls, hostabi.NewJavaString(clientSettingsJSON()),
-		hostabi.NewJavaString(""), hostabi.NewJavaString("production"))
+		hostabi.NewJavaString(""), hostabi.NewJavaString(settingsApplication))
 	// Java follows the settings with the post-settings initialization: it
 	// passes the app's recent ApplicationExitInfo records (none on a fresh
 	// install: an empty java.util.List, see javadata.go), and the engine then
@@ -597,6 +634,16 @@ func javaBootKick(im *loader.Image) (pump func() int) {
 		0, hostabi.NewJavaString(""), hostabi.NewJavaString("AppAndroidV"), hostabi.NewJavaString(""))
 	callArgs("com/roblox/engine/jni/NativeGLInterface", "setTaskSchedulerBackgroundMode",
 		env, cls, 0, hostabi.NewJavaString("ASMA.start"))
+	// With a login (session.go) the app is prepared for its user first and
+	// started after, as in the Android app. The other way round the engine goes
+	// back from "running" (LuaApp) to "prepared" (InitializedLuaApp): joining a
+	// game then does not pause the app, and waits for it forever. Without a
+	// login the app starts signed out and shows its own login screen.
+	// RBXRT_LUA_APP_LOGGED_IN=1 makes the call without one.
+	startGame := os.Getenv("RBXRT_START_GAME") != ""
+	if !startGame && (signedIn || os.Getenv("RBXRT_LUA_APP_LOGGED_IN") != "") {
+		call("nativeAppBridgeStartLuaAppDM", 0)
+	}
 	call("nativeAppBridgeV2StartAppWithParams", hostabi.NewFakeObject(classStartApp))
 	if fn, ok := im.Exports[prefix+"nativeCallMessagesFromMainThread"]; ok {
 		hostabi.CallGuestInt3(fn, env, cls, 0)
@@ -607,21 +654,6 @@ func javaBootKick(im *loader.Image) (pump func() int) {
 	// pre-render state.
 	callArgs("com/roblox/engine/jni/NativeGLInterface", "initMaquettesSDK",
 		env, cls, javaActivity)
-	startGame := os.Getenv("RBXRT_START_GAME") != ""
-	if !startGame {
-		// Java sends a second surface/platform update after the app bridge starts;
-		// this is the notification that normally drives the app render view.
-		// Java calls this once a user has logged in ("initializeLuaAppWith
-		// LoggedInUser"). The runtime has no Roblox session, so by default it
-		// launches logged out, as a fresh install does: the Lua app then shows
-		// its own login screen (FIntLuaAppLoginMethod=1 in the live settings)
-		// instead of a logged-in home whose every request fails with 401.
-		// RBXRT_LUA_APP_LOGGED_IN=1 restores the call.
-		// A restored login (session.go) starts the app signed in too.
-		if os.Getenv("RBXRT_LUA_APP_LOGGED_IN") != "" || signedIn {
-			call("nativeAppBridgeStartLuaAppDM", 0)
-		}
-	}
 	callArgs("com/roblox/engine/jni/NativeGLInterface", "nativeAppBridgeV2SendAppEventOnAppReady",
 		env, cls, hostabi.NewJavaString(""), hostabi.NewJavaString(""),
 		hostabi.NewJavaString(""), hostabi.NewJavaString(""))
@@ -694,6 +726,10 @@ func holdForRendering(im *loader.Image, pump func() int) {
 	signal.Notify(usr1, syscall.SIGUSR1)
 	go func() {
 		for range usr1 {
+			if f := os.Getenv("RBXRT_DEBUG_HEAP"); f != "" {
+				writeHeapProfile(f)
+				continue
+			}
 			dumpGuestThreads(im, "SIGUSR1")
 		}
 	}()
@@ -781,7 +817,7 @@ func holdForRendering(im *loader.Image, pump func() int) {
 		}
 	}()
 	for holdForever || time.Now().Before(deadline) {
-		time.Sleep(16 * time.Millisecond) // ~60 Hz, a frame's worth of pumping
+		hostabi.WaitInput(4*time.Millisecond, 12*time.Millisecond)
 		if pump != nil {
 			start := time.Now()
 			pumpStart.Store(start.UnixNano())
@@ -1005,4 +1041,18 @@ func deviceCountry() string {
 		}
 	}
 	return "US"
+}
+
+// writeHeapProfile saves what rbxrt itself has allocated, for go tool pprof.
+// The collector is off (gcinhibit.go), so all of it is still in memory.
+func writeHeapProfile(name string) {
+	f, err := os.Create(name)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "rbxrt: RBXRT_DEBUG_HEAP: %v\n", err)
+		return
+	}
+	defer f.Close()
+	if err := pprof.Lookup("allocs").WriteTo(f, 0); err != nil {
+		fmt.Fprintf(os.Stderr, "rbxrt: RBXRT_DEBUG_HEAP: %v\n", err)
+	}
 }
