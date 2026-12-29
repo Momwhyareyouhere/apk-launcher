@@ -35,6 +35,8 @@ const usage = `usage: apk-launcher [<command> ...]
   arm64 [update | build]                   show the ARM64 emulator's version; update: download
                                            the newest, ready built; build: clone and build it
   set-arm64 <name> on|off                  run an app in the ARM64 mode (Roblox)
+  set-picture <name> default|balanced      balanced draws Roblox smaller than its window:
+                                           less sharp, less work for the graphics chip
   update-info <name>                       read the app's name and icon again
   clear-data <name>                        delete its data (saves, logins), keep the app
   remove <name>                            delete it with all its data
@@ -279,6 +281,17 @@ func run(args []string) error {
 		} else {
 			fmt.Println("the ARM64 emulator is not set up: apk-launcher arm64 update")
 		}
+		return nil
+
+	case "set-picture":
+		if len(rest) != 2 {
+			return fmt.Errorf("usage: apk-launcher set-picture <name> default|balanced")
+		}
+		in, err := s.SetDrawSize(rest[0], rest[1])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: picture %s from its next start on\n", in.Name, strings.ToLower(rest[1]))
 		return nil
 
 	case "set-arm64":

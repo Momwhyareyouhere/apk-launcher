@@ -53,6 +53,8 @@ const (
 	mouseButtonSecondary = 1 // BUTTON_SECONDARY (2)
 	mouseButtonTertiary  = 3 // BUTTON_TERTIARY (4)
 
+	// Window pixels per dp. Always 1: when the engine draws smaller than the
+	// window, the density it is told is lower by as much (hostabi.RenderScale).
 	screenDensity = 1 // DisplayMetrics.density reported to the app (javadata.go)
 )
 

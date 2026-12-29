@@ -434,6 +434,8 @@ func wlOnGlobal(data, registry, name, iface, version uintptr) {
 		wl.shmName = uintptr(uint32(name))
 	case "wl_subcompositor":
 		wlOverlay.subcompositorName = uintptr(uint32(name))
+	case wpViewporterInterfaceName:
+		renderScale.viewporterName = uintptr(uint32(name))
 	case "zxdg_decoration_manager_v1":
 		wl.decorationMgrName = uintptr(uint32(name))
 	default:

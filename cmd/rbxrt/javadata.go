@@ -185,7 +185,7 @@ func seedJavaValues() {
 	platform := hostabi.NewFakeObject(classPlatform)
 	seededPlatform = platform
 	hostabi.SetFakeField(classPlatform, "assetFolderPath", str(filepath.Join(rbxrtDataDir(), "assets")))
-	hostabi.SetFakeField(classPlatform, "dpiScale", uintptr(math.Float32bits(1)))
+	hostabi.SetFakeField(classPlatform, "dpiScale", uintptr(math.Float32bits(float32(hostabi.RenderScale()))))
 	hostabi.SetFakeField(classPlatform, "isKeyboardDevice", 1)
 	hostabi.SetFakeField(classPlatform, "isMouseDevice", 1)
 	hostabi.SetFakeField(classPlatform, "isTouchDevice", 1)
@@ -286,19 +286,21 @@ func seedJavaValues() {
 	hostabi.SetFakeMethodResult(classNativeHelper, "gameActivity_onFlagsFailed", 0)
 
 	// getResources() and the display it describes: the engine sizes its output
-	// from these numbers. One logical pixel per pixel, matching the 1280x720
-	// window the launch creates.
+	// from these numbers. One logical pixel per window pixel, whatever size the
+	// engine draws at (RBXRT_RENDER_SCALE).
+	density := hostabi.RenderScale()
+	width, height := screenSize()
 	resources := hostabi.NewFakeObject(classResources)
 	hostabi.SetFakeMethodResult(classActivity, "getResources", resources)
 	metrics := hostabi.NewFakeObject(classDisplayMetrics)
 	hostabi.SetFakeMethodResult(classResources, "getDisplayMetrics", metrics)
-	hostabi.SetFakeField(classDisplayMetrics, "density", uintptr(math.Float32bits(1)))
-	hostabi.SetFakeField(classDisplayMetrics, "scaledDensity", uintptr(math.Float32bits(1)))
-	hostabi.SetFakeField(classDisplayMetrics, "densityDpi", 160)
-	hostabi.SetFakeField(classDisplayMetrics, "widthPixels", 1280)
-	hostabi.SetFakeField(classDisplayMetrics, "heightPixels", 720)
-	hostabi.SetFakeField(classDisplayMetrics, "xdpi", uintptr(math.Float32bits(160)))
-	hostabi.SetFakeField(classDisplayMetrics, "ydpi", uintptr(math.Float32bits(160)))
+	hostabi.SetFakeField(classDisplayMetrics, "density", uintptr(math.Float32bits(float32(density))))
+	hostabi.SetFakeField(classDisplayMetrics, "scaledDensity", uintptr(math.Float32bits(float32(density))))
+	hostabi.SetFakeField(classDisplayMetrics, "densityDpi", uintptr(math.Round(160*density)))
+	hostabi.SetFakeField(classDisplayMetrics, "widthPixels", uintptr(width))
+	hostabi.SetFakeField(classDisplayMetrics, "heightPixels", uintptr(height))
+	hostabi.SetFakeField(classDisplayMetrics, "xdpi", uintptr(math.Float32bits(float32(160*density))))
+	hostabi.SetFakeField(classDisplayMetrics, "ydpi", uintptr(math.Float32bits(float32(160*density))))
 	hostabi.SetFakeMethodResult(classResources, "getAssets",
 		hostabi.NewFakeObject(classAssetManager))
 	hostabi.SetFakeMethodResult(classResources, "getConfiguration",
@@ -378,6 +380,16 @@ func stageAPKTree(archive *apk.Archive, prefix, dstDir string) error {
 // permission to join this experience". The geometry matches DisplayMetrics
 // below and the device is named rbxrt, as in DeviceStaticParams.
 func appUserAgent() string {
+	w, h := screenSize()
+	dpi := int(math.Round(160 * hostabi.RenderScale()))
 	return fmt.Sprintf("Mozilla/5.0 (%dMB; %dx%d; %dx%d; %dx%d; %s; %s) AppleWebKit/537.36 (KHTML, like Gecko)  ROBLOX Android App %s Phone Hybrid()  ",
-		4096, 1280, 720, 160, 160, 1280, 720, "rbxrt rbxrt", androidRelease, activeProfile.version)
+		4096, w, h, dpi, dpi, w, h, "rbxrt rbxrt", androidRelease, activeProfile.version)
+}
+
+// screenSize is the size of the surface the engine draws on.
+func screenSize() (int, int) {
+	if w, h := hostabi.WindowSize(); w != 0 && h != 0 {
+		return w, h
+	}
+	return 1280, 720
 }

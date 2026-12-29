@@ -208,6 +208,12 @@ RetroStudio at 60 fps, with a join in 2.4 s. The start page for 38 s takes
   fails if one of them allocates again. On the start page the heap grew by
   0.1 MB in 30 seconds, and in a game by 2.8 MB in 3.7 minutes (about 0.05 GB
   an hour).
+- **Drawing size.** On a small laptop the graphics chip was the limit in a game:
+  96 to 98 % busy, but held at half its clock by heat (90 C). Roblox can draw at
+  a part of its window's size (`renderscale.go`, `RBXRT_RENDER_SCALE`, the
+  launcher's "Picture" menu); the compositor stretches it. The engine takes its
+  density from `PlatformParams.dpiScale`, so its layout and input stay in window
+  pixels.
 
 ## Game audio
 

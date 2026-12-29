@@ -37,6 +37,7 @@ go build -o apk-launcher ./cmd/apk-launcher
 ./apk-launcher import roblox.apk ~/rbxrt-instance   # add an app with an old runner folder's data
 ./apk-launcher update-info vector               # read the app's name and icon again
 ./apk-launcher arm64 update                     # set up / update the ARM64 emulator
+./apk-launcher set-picture roblox balanced       # less sharp, less work for the graphics chip (or: default)
 ./apk-launcher set-arm64 roblox on              # run Roblox's ARM64 engine in the emulator
 ./apk-launcher                                  # no command: the launcher's window
 ```

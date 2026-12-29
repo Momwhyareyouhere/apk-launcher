@@ -80,7 +80,7 @@ func wlOverlayInit() bool {
 // position takes effect with that frame's commit.
 func wlOverlayFrame(f OverlayFunc) {
 	o := &wlOverlay
-	img, x, y := f(gfx.width, gfx.height)
+	img, x, y := f(windowPixels())
 	if img != nil && img.Rect.Empty() {
 		img = nil
 	}

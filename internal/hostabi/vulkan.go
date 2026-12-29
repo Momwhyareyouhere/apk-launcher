@@ -76,6 +76,7 @@ func UseVulkan() {
 	arenaMakeExec()
 	v.enabled = true
 	virtualLibs = append(virtualLibs, "libvulkan.so")
+	applyRenderScale()
 }
 
 // vulkanSymbol answers dlsym on libvulkan.so.

@@ -241,6 +241,7 @@ func (g *gui) menu(in *launcher.Instance) *fyne.Menu {
 		fyne.NewMenuItem("Rename…", func() { g.rename(in) }),
 		fyne.NewMenuItem("Clear data…", func() { g.clearData(in) }),
 		g.arm64Item(in),
+		g.drawSizeItem(in),
 		fyne.NewMenuItem("Remove…", func() { g.remove(in) }),
 	)
 }
@@ -596,6 +597,27 @@ func (g *gui) arm64Item(in *launcher.Instance) *fyne.MenuItem {
 	})
 	item.Checked = in.Arm64
 	item.Disabled = (!in.Arm64 && !launcher.CanArm64(in)) || launcher.OnlyArm64(in)
+	return item
+}
+
+// drawSizeItem chooses between the full and a smaller picture, for Roblox.
+func (g *gui) drawSizeItem(in *launcher.Instance) *fyne.MenuItem {
+	item := fyne.NewMenuItem("Picture", nil)
+	item.Disabled = !launcher.CanDrawSize(in)
+	var sizes []*fyne.MenuItem
+	for _, d := range launcher.DrawSizes {
+		size := fyne.NewMenuItem(d.Name, func() {
+			if _, err := g.store.SetDrawSize(in.Name, d.Name); err != nil {
+				dialog.ShowError(err, g.win)
+				return
+			}
+			g.refresh()
+			dialog.ShowInformation("Picture: "+d.Name, in.Name+" uses it from its next start on.\nBalanced is less sharp and less work for the graphics chip.", g.win)
+		})
+		size.Checked = in.DrawPercent() == d.Percent
+		sizes = append(sizes, size)
+	}
+	item.ChildMenu = fyne.NewMenu("", sizes...)
 	return item
 }
 

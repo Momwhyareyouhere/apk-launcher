@@ -28,6 +28,9 @@ type Instance struct {
 	Env  []string `json:"env,omitempty"`
 	// Arm64 runs the app's ARM64 libraries in the emulator (see arm64.go).
 	Arm64 bool `json:"arm64,omitempty"`
+	// DrawSize is the size Roblox draws at, in percent of its window (see
+	// drawsize.go); 0 is full size.
+	DrawSize int `json:"drawSize,omitempty"`
 
 	dir string
 }
