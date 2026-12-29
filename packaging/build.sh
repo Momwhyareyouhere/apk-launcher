@@ -44,6 +44,7 @@ nice make -C "$SRC/dexvm" -j2 ARM64EMU="$SRC/arm64emu" CC="$CC" dexvm framework.
 cp "$SRC/dexvm/dexvm" "$SRC/dexvm/framework.dex" "$OUT/"
 strip "$OUT/dexvm"
 git -C "$EMU_SRC" rev-parse --short HEAD > "$OUT/ARM64EMU_VERSION"
+git -C "$DEXVM_SRC" log -1 --format='%ct %h' > "$OUT/DEXVM_VERSION"   # the launcher runs the newest dexvm it has
 echo "$VERSION-$(date +%s)" > "$OUT/VERSION"
 
 echo "== checking"

@@ -3,7 +3,7 @@
 # that contain it, ready built, for apk-launcher's ARM64 Update to download
 # (internal/launcher/arm64dl.go):
 #
-#   arm64emu-programs-x86_64.tar.gz         rbxrt-arm64, unityrt-arm64, dexvm, framework.dex, INFO
+#   arm64emu-programs-x86_64.tar.gz         rbxrt-arm64, unityrt-arm64, dexvm, framework.dex, DEXVM_VERSION, INFO
 #   arm64emu-programs-x86_64.tar.gz.sha256
 #
 # They are built by packaging/build.sh (arm64emu and dexvm at their last
@@ -35,12 +35,12 @@ P=$ROOT/dist/programs
 
 OUT=$ROOT/dist/arm64emu-release
 rm -rf "$OUT" && mkdir -p "$OUT/files"
-cp "$P/rbxrt-arm64" "$P/unityrt-arm64" "$P/dexvm" "$P/framework.dex" "$OUT/files/"
+cp "$P/rbxrt-arm64" "$P/unityrt-arm64" "$P/dexvm" "$P/framework.dex" "$P/DEXVM_VERSION" "$OUT/files/"
 git -C "$EMU" log -1 --format='%h%n%cs%n%s' --abbrev=7 > "$OUT/files/INFO"
 for f in "$OUT"/files/*; do        # nothing of the build machine in them
 	if strings -a "$f" | grep -q '/home/'; then echo "$f contains a /home/ path"; exit 1; fi
 done
-tar -C "$OUT/files" --owner=0 --group=0 --numeric-owner -czf "$OUT/$ASSET" rbxrt-arm64 unityrt-arm64 dexvm framework.dex INFO
+tar -C "$OUT/files" --owner=0 --group=0 --numeric-owner -czf "$OUT/$ASSET" rbxrt-arm64 unityrt-arm64 dexvm framework.dex DEXVM_VERSION INFO
 (cd "$OUT" && sha256sum "$ASSET" > "$ASSET.sha256")
 SUM=$(cut -d' ' -f1 "$OUT/$ASSET.sha256")
 

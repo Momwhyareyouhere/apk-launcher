@@ -62,8 +62,8 @@ func Command(in *Instance) (*exec.Cmd, error) {
 	}
 	prog, err := FindRunner(in.App.Runner)
 	if in.App.Runner == RunnerDexvm && os.Getenv("APK_LAUNCHER_DEXVM") == "" {
-		// dexvm contains the emulator too: an update brought a newer one
-		if p := downloadedDexvm(filepath.Dir(in.dir)); p != "" {
+		// dexvm contains the emulator too: an update may have brought a newer one
+		if p := downloadedDexvm(filepath.Dir(in.dir)); p != "" && !(err == nil && prog == bundled("dexvm") && dexvmDate(prog) > dexvmDate(p)) {
 			prog, err = p, nil
 		}
 	}
@@ -86,7 +86,12 @@ func Command(in *Instance) (*exec.Cmd, error) {
 	default:
 		return nil, fmt.Errorf("%s: unknown runner %q", in.Name, in.App.Runner)
 	}
-	return finish(in, prog, args), nil
+	cmd := finish(in, prog, args)
+	if in.App.Runner == RunnerDexvm {
+		// where dexvm keeps the app's settings (SharedPreferences)
+		cmd.Env = append(cmd.Env, "DEXVM_DATA="+in.DataDir())
+	}
+	return cmd, nil
 }
 
 // arm64Command starts Roblox in the ARM64 mode: rbxrt-arm64, which the

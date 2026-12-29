@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -34,7 +35,7 @@ const Arm64Asset = "arm64emu-programs-x86_64.tar.gz"
 var arm64Programs = []string{"rbxrt-arm64", "dexvm", "framework.dex", "INFO"}
 
 // arm64OptionalPrograms: files that only newer releases bring.
-var arm64OptionalPrograms = []string{"unityrt-arm64"}
+var arm64OptionalPrograms = []string{"unityrt-arm64", "DEXVM_VERSION"}
 
 // the GitHub API's answer for a release (the parts used)
 type ghRelease struct {
@@ -268,6 +269,18 @@ func downloadedArm64Info(root string) (commit, date, subject string, ok bool) {
 		lines = append(lines, "")
 	}
 	return lines[0], lines[1], lines[2], true
+}
+
+// dexvmDate is when the packaged dexvm's last commit was made (seconds since
+// 1970), from the DEXVM_VERSION file next to it: "<seconds> <commit>". 0
+// without that file (packages before 0.1.6 have none).
+func dexvmDate(prog string) int64 {
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(prog), "DEXVM_VERSION"))
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.ParseInt(strings.Fields(string(b) + " 0")[0], 10, 64)
+	return n
 }
 
 // downloadedDexvm is dexvm from the downloaded programs, or "".
