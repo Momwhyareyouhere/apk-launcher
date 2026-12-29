@@ -45,9 +45,11 @@ The window (built with [Fyne](https://fyne.io)) shows a card per app, with the
 app's own name and icon (read from its resources.arsc), and
 Play/Stop, and a menu with Info, Show log, Open folder, Clone, Rename, Clear data
 and Remove. Add apps with "Add app" or by dropping the file onto the window.
-"Get Roblox" (or `apk-launcher get-roblox [name]`) downloads the newest Roblox
-into a new instance, checked against Roblox's own signature: the PC version
-when the download site has it, else the phone version for the ARM64 mode.
+"Get Roblox" (or `apk-launcher get-roblox [--arm64] [name]`) downloads Roblox
+into a new instance, checked against Roblox's own signature. You choose: the PC
+version (x86_64, recommended: it runs directly on your processor) or the phone
+version (ARM64, emulated: much slower). The download site has no PC engine for
+versions after 2.748, so the PC version can be older than the phone one.
 Games keep running when the window is closed.
 
 **ARM64 mode.** The launcher keeps its own copy of

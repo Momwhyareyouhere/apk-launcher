@@ -279,6 +279,54 @@ func TestDownloadSplitApp(t *testing.T) {
 	}
 }
 
+// Without the engine in the latest version, the fallback comes; but it never
+// replaces a newer client that has the engine.
+func TestDownloadFallback(t *testing.T) {
+	s := newSigner(t)
+	latest, universal := s.apk(t, "", 9), s.apk(t, "", 7, pcEngine, "engine")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(latest))
+		case "/universal":
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(universal))
+		default:
+			http.Error(w, "gone", http.StatusGone)
+		}
+	}))
+	defer srv.Close()
+	o := Options{URL: srv.URL + "/latest", Fallback: srv.URL + "/universal", Trusted: []string{s.sha()}, Engine: pcEngine,
+		BundleURL: func(int64) string { return srv.URL + "/gone" }}
+	dest := filepath.Join(t.TempDir(), "base.apk")
+	for _, c := range []struct {
+		name  string
+		have  []byte // the client before
+		split []byte
+		want  []byte
+	}{
+		{"nothing installed", nil, nil, universal},
+		{"newer without the engine", latest, nil, universal},
+		{"older with the engine", s.apk(t, "", 5, pcEngine, "engine"), nil, universal},
+		{"newer with the engine in a split", latest, []byte("split"), latest},
+	} {
+		os.Remove(dest)
+		os.Remove(SplitPath(dest, pcEngine))
+		if c.have != nil {
+			os.WriteFile(dest, c.have, 0o644)
+		}
+		if c.split != nil {
+			os.WriteFile(SplitPath(dest, pcEngine), c.split, 0o644)
+		}
+		_, err := Download(context.Background(), dest, o)
+		if kept := bytes.Equal(c.want, latest); kept != (err != nil) {
+			t.Errorf("%s: err = %v", c.name, err)
+		}
+		if got, _ := os.ReadFile(dest); !bytes.Equal(got, c.want) {
+			t.Errorf("%s: the wrong client is installed", c.name)
+		}
+	}
+}
+
 // A universal APK needs no bundle, and an old split APK must not stay behind.
 func TestDownloadUniversalAPK(t *testing.T) {
 	s := newSigner(t)

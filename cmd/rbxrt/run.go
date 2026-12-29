@@ -65,16 +65,23 @@ func fetchInto(dir, engine string) error {
 	fmt.Printf("fetch: downloading the latest %s for %s from the mirror (%s)\n", fetch.Package, fetch.EngineABI(engine), fetch.MirrorURL(fetch.Package))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	r, err := fetch.Download(ctx, dest, fetch.Options{Progress: progressPrinter(os.Stderr), Engine: engine})
+	o := fetch.Options{Progress: progressPrinter(os.Stderr), Engine: engine}
+	if engine == x86Engine {
+		o.Fallback = fetch.UniversalURL(fetch.Package)
+	}
+	r, err := fetch.Download(ctx, dest, o)
 	fmt.Fprintln(os.Stderr)
 	var none *fetch.NoEngineError
 	if errors.As(err, &none) && engine == x86Engine {
-		return fmt.Errorf("the mirror has no PC (x86_64) version: %w. Nothing was changed. "+
+		return fmt.Errorf("the mirror has no newer PC (x86_64) version: %w. Nothing was changed. "+
 			"If you have an x86_64 Roblox APK or bundle (.xapk, .apkm, .apks), use it with: rbxrt run %s --apk <file>. "+
 			"The phone version runs in the ARM64 mode: rbxrt-arm64 arm64 %s", err, dir, dir)
 	}
 	if err != nil {
 		return err
+	}
+	if engine == x86Engine && r.VersionCode == fetch.LastUniversal {
+		fmt.Printf("fetch: the mirror has no PC (x86_64) engine for newer versions: this is the last one that has it\n")
 	}
 	fmt.Printf("fetch: %s %s (code %d), %d MB\n", fetch.Package, r.VersionName, r.VersionCode, r.Size>>20)
 	fmt.Printf("fetch: signature v%d OK, certificate %s (%s)\n", r.Verification.Scheme, r.Verification.CertSHA256, r.Verification.Subject)

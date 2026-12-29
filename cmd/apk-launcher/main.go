@@ -20,8 +20,10 @@ const usage = `usage: apk-launcher [<command> ...]
 
   (no command)                             open the launcher's window
   add <app.apk|.apkm|.apks|.xapk> [name]   make an instance of an app
-  get-roblox [name]                        download the newest Roblox (checked against
-                                           Roblox's signature) and make an instance of it
+  get-roblox [--arm64] [name]              download Roblox (checked against Roblox's
+                                           signature) and make an instance of it: the PC
+                                           version (x86_64, recommended), or the phone
+                                           version (--arm64, emulated: much slower)
   list                                     all instances, and which run
   info <name>                              what an instance is and where it lives
   run <name> [--detach]                    start it (--detach: in the background)
@@ -94,14 +96,18 @@ func run(args []string) error {
 		return nil
 
 	case "get-roblox":
-		if len(rest) > 1 {
-			return fmt.Errorf("usage: apk-launcher get-roblox [name]")
+		name, arm64 := "", false
+		for _, a := range rest {
+			switch {
+			case a == "--arm64":
+				arm64 = true
+			case name == "" && a != "" && a[0] != '-':
+				name = a
+			default:
+				return fmt.Errorf("usage: apk-launcher get-roblox [--arm64] [name]")
+			}
 		}
-		name := ""
-		if len(rest) == 1 {
-			name = rest[0]
-		}
-		in, err := s.GetRoblox(name, os.Stdout)
+		in, err := s.GetRoblox(name, arm64, os.Stdout)
 		if err != nil {
 			return err
 		}

@@ -672,9 +672,13 @@ func (g *gui) showGetRoblox() {
 	w := g.app.NewWindow("Get Roblox")
 	name := widget.NewEntry()
 	name.SetText(g.store.SuggestName("com.roblox.client"))
-	note := widget.NewLabel("Downloads the newest Roblox (about 150 MB) and checks it against Roblox's " +
-		"own signature, so only the real Roblox gets in. When there is no PC version, the phone " +
-		"version comes instead: it runs in the ARM64 mode, which needs the ARM64 emulator.")
+	const pc, phone = "PC version (x86_64) - recommended: runs at full speed",
+		"Phone version (ARM64) - newest, but emulated: much slower"
+	version := widget.NewRadioGroup([]string{pc, phone}, nil)
+	version.Required = true
+	version.SetSelected(pc)
+	note := widget.NewLabel("Every download (150 to 230 MB) is checked against Roblox's own signature, so only " +
+		"the real Roblox gets in. Have a Roblox file already (.apk, .xapk)? Use \"Add app\" instead.")
 	note.Wrapping = fyne.TextWrapWord
 	note.Importance = widget.LowImportance
 	out := widget.NewTextGrid()
@@ -686,6 +690,7 @@ func (g *gui) showGetRoblox() {
 	get = widget.NewButtonWithIcon("Download", theme.DownloadIcon(), func() {
 		get.Disable()
 		name.Disable()
+		version.Disable()
 		busy.Show()
 		scroll.Show()
 		log := &guiWriter{show: func(s string) {
@@ -693,11 +698,12 @@ func (g *gui) showGetRoblox() {
 			scroll.ScrollToBottom()
 		}}
 		go func() {
-			in, err := g.store.GetRoblox(strings.TrimSpace(name.Text), log)
+			in, err := g.store.GetRoblox(strings.TrimSpace(name.Text), version.Selected == phone, log)
 			fyne.Do(func() {
 				busy.Hide()
 				get.Enable()
 				name.Enable()
+				version.Enable()
 				if err != nil {
 					dialog.ShowError(err, w)
 					return
@@ -713,7 +719,7 @@ func (g *gui) showGetRoblox() {
 	})
 	get.Importance = widget.HighImportance
 	form := container.NewBorder(nil, nil, widget.NewLabel("Name"), get, name)
-	top := container.NewVBox(note, form, busy)
+	top := container.NewVBox(version, note, form, busy)
 	w.SetContent(container.NewBorder(container.NewPadded(top), nil, nil, nil, scroll))
 	w.Resize(fyne.NewSize(720, 480))
 	w.Show()

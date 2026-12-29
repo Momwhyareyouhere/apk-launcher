@@ -9,12 +9,13 @@ import (
 	"path/filepath"
 )
 
-// GetRoblox downloads the newest Roblox and makes an instance of it (name ""
-// picks one). rbxrt does the download (rbxrt fetch): it checks Roblox's own
-// signature on every part, so nothing else ever gets in. It asks for the PC
-// (x86_64) version first; the mirror has had only the phone version lately,
-// which then comes instead and runs in the ARM64 mode. Progress goes to w.
-func (s *Store) GetRoblox(name string, w io.Writer) (*Instance, error) {
+// GetRoblox downloads Roblox and makes an instance of it (name "" picks one):
+// the PC version (x86_64), which runs directly on the processor, or with arm64
+// the phone version, which runs in the ARM64 mode (emulated, much more slowly).
+// The phone version can be newer. rbxrt does the download (rbxrt fetch): it
+// checks Roblox's own signature on every part, so nothing else ever gets in.
+// Progress goes to w.
+func (s *Store) GetRoblox(name string, arm64 bool, w io.Writer) (*Instance, error) {
 	if name == "" {
 		name = s.SuggestName(robloxPackage)
 	}
@@ -39,17 +40,17 @@ func (s *Store) GetRoblox(name string, w io.Writer) (*Instance, error) {
 	}
 	defer os.RemoveAll(tmp)
 	out := crToNewline{w}
-	fetch := func(args ...string) error {
-		cmd := exec.Command(prog, append([]string{"fetch", tmp}, args...)...)
-		cmd.Stdout, cmd.Stderr = out, out
-		return cmd.Run()
+	args := []string{"fetch", tmp}
+	if arm64 {
+		args = append(args, "--arm64")
+		fmt.Fprintf(w, "== the phone version (ARM64)\n")
+	} else {
+		fmt.Fprintf(w, "== the PC version (x86_64)\n")
 	}
-	fmt.Fprintf(w, "== the PC version\n")
-	if err := fetch(); err != nil {
-		fmt.Fprintf(w, "\n== the phone version (it runs in the ARM64 mode)\n")
-		if err := fetch("--arm64"); err != nil {
-			return nil, fmt.Errorf("the download did not work: %w (more in the window's log)", err)
-		}
+	cmd := exec.Command(prog, args...)
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("the download did not work: %w (more in the log)", err)
 	}
 	base := filepath.Join(tmp, "base.apk")
 	info, err := Inspect(base)

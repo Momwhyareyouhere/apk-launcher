@@ -38,6 +38,16 @@ func MirrorURL(pkg string) string {
 	return "https://d.apkpure.net/b/APK/" + pkg + "?version=latest&nc=x86_64"
 }
 
+// LastUniversal is the version code of 2.748.1527, the last Roblox that came as
+// one APK with the engine for every processor type. The mirror has no x86_64
+// part for the split versions after it, but still has this one.
+const LastUniversal = 22294
+
+// UniversalURL returns the mirror's URL for that version.
+func UniversalURL(pkg string) string {
+	return fmt.Sprintf("https://d.apkpure.net/b/APK/%s?versionCode=%d&nc=x86_64", pkg, LastUniversal)
+}
+
 // Result describes an accepted download.
 type Result struct {
 	Path         string            // where the verified APK now is
@@ -64,6 +74,9 @@ type Options struct {
 	// in the APK itself, or in a split APK next to it (SplitPath). Without it,
 	// Download fails with a NoEngineError. "" does not check.
 	Engine string
+	// Fallback, if set, is the URL of an older APK to take when the latest
+	// version has no Engine. It never replaces a newer client that has it.
+	Fallback string
 	// BundleURL overrides the package's BundleURL (tests only).
 	BundleURL func(versionCode int64) string
 	// Trusted overrides the pinned certificate list (tests only).
@@ -73,9 +86,54 @@ type Options struct {
 // userAgent identifies the tool generically; nothing about the user is sent.
 const userAgent = "rbxrt"
 
-// Download fetches the latest Roblox APK to dest. dest is replaced only by a
-// verified APK.
+// Download fetches the latest Roblox APK to dest (or, if that lacks the engine,
+// the one at o.Fallback). dest is replaced only by a verified APK.
 func Download(ctx context.Context, dest string, o Options) (*Result, error) {
+	r, err := downloadAPK(ctx, dest, o)
+	var none *NoEngineError
+	if o.Fallback == "" || !errors.As(err, &none) {
+		return r, err
+	}
+	have := installedVersion(dest, o.Engine)
+	o.URL = o.Fallback
+	if have > 0 {
+		client := o.Client
+		if client == nil {
+			client = http.DefaultClient
+		}
+		remote, lookErr := lookAtRemote(ctx, client, o.URL, o.Engine)
+		if lookErr != nil {
+			return nil, err
+		}
+		if have >= remote.versionCode {
+			return nil, fmt.Errorf("the installed version is as new as any the mirror has with this engine: %w", err)
+		}
+	}
+	return downloadAPK(ctx, dest, o)
+}
+
+// installedVersion is the version code of the client at dest if it has the
+// engine (in it or in its split APK), else 0.
+func installedVersion(dest, engine string) int64 {
+	a, err := apk.OpenArchive(dest)
+	if err != nil {
+		return 0
+	}
+	has := a.Has(engine)
+	a.Close()
+	if !has {
+		if _, err := os.Stat(SplitPath(dest, engine)); err != nil {
+			return 0
+		}
+	}
+	m, err := readManifest(dest)
+	if err != nil {
+		return 0
+	}
+	return m.VersionCode
+}
+
+func downloadAPK(ctx context.Context, dest string, o Options) (*Result, error) {
 	pkg := o.Package
 	if pkg == "" {
 		pkg = Package
