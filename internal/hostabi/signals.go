@@ -3,6 +3,7 @@ package hostabi
 import (
 	"math/bits"
 	"os"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -131,8 +132,10 @@ func kickThread(tid int) {
 // rekicker resends the kick to every thread that still has an unblocked
 // pending signal: a kick that landed in Go code was not acted on.
 func rekicker() {
+	runtime.LockOSThread()
+	PreciseTimers()
 	for {
-		time.Sleep(time.Millisecond)
+		kernelSleep(time.Millisecond)
 		if !sigAnyQueued.Load() {
 			continue
 		}

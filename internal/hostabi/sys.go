@@ -1513,6 +1513,7 @@ func goPthreadCreate(threadp, attr, start, arg uintptr) int {
 		// the OS thread with it (like pthread_exit) instead of reusing a thread
 		// that still has the engine's native state bound to it.
 		runtime.LockOSThread()
+		PreciseTimers()
 		defer guestThreads.Add(-1)
 		g := getg()
 		getGuestStack(g).handle = p // before any guest code can ask

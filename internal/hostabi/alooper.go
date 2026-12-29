@@ -68,11 +68,16 @@ type aLooper struct {
 }
 
 // After this many empty pollOnce(0) calls in a row, a looper thread is
-// spinning with nothing to do: its next polls wait up to 1 ms instead of 0.
+// spinning with nothing to do: its next polls wait up to idlePollMillis
+// instead of 0.
 // An event still ends the wait at once, so nothing gets slower; the spinning
 // stops. (In the ARM64 mode each poll also handed the emulator's global lock
 // around: 70,000 times a second, which cost more than half of the time.)
 const idlePollLimit = 64
+
+// idlePollMillis was 1 at first: still 940 wake-ups a second. Roblox's app
+// thread, which polls like this, gets everything it acts on as an event.
+const idlePollMillis = 5
 
 var (
 	looperMu  sync.Mutex
@@ -273,7 +278,7 @@ func goALooperPollOnce(timeoutMillis, outFd, outEvents, outData uintptr) int {
 	// passes -1 as 0x00000000ffffffff).
 	timeout := int(int32(timeoutMillis))
 	if timeout == 0 && lp.idlePolls >= idlePollLimit {
-		timeout = 1
+		timeout = idlePollMillis
 	}
 	if debugLooper {
 		looperPollCount++
@@ -281,11 +286,16 @@ func goALooperPollOnce(timeoutMillis, outFd, outEvents, outData uintptr) int {
 			fmt.Fprintf(os.Stderr, "rbxrt: ALooper_pollOnce h=%#x timeout=%d n=%d g=%#x\n", h, timeout, looperPollCount, getg())
 		}
 	}
-	events := make([]syscall.EpollEvent, 16)
+	var events [16]syscall.EpollEvent
 	for {
-		n, err := syscall.EpollWait(lp.epfd, events, timeout)
-		if err != nil {
+		// Not syscall.EpollWait, which tells Go's scheduler of every wait.
+		r := int(rawSysNoEnter6(syscall.SYS_EPOLL_WAIT, uintptr(lp.epfd), uintptr(unsafe.Pointer(&events[0])),
+			uintptr(len(events)), uintptr(timeout), 0, 0))
+		n := max(r, 0)
+		if r < 0 {
+			err := syscall.Errno(-r)
 			if err == syscall.EINTR {
+				deliverSignals()
 				continue
 			}
 			fmt.Fprintf(os.Stderr, "rbxrt: ALooper_pollOnce: epoll_wait: %v\n", err)

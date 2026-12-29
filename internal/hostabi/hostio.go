@@ -23,6 +23,7 @@ func GoGuestThread(f func()) {
 	guestThreads.Add(1)
 	go func() {
 		runtime.LockOSThread() // never released: see goPthreadCreate
+		PreciseTimers()
 		defer guestThreads.Add(-1)
 		g := getg()
 		getGuestStack(g).handle = p

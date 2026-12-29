@@ -214,6 +214,13 @@ RetroStudio at 60 fps, with a join in 2.4 s. The start page for 38 s takes
   launcher's "Picture" menu); the compositor stretches it. The engine takes its
   density from `PlatformParams.dpiScale`, so its layout and input stay in window
   pixels.
+- **Less overhead of our own.** On an idle start page the runner used more of the
+  processor than the engine (129 of 242 million cycles a second). Go's monitor
+  thread woke up 6,000 times a second because guest threads wait without telling
+  Go (`preempt.go`: a long timer slack, inherited over the restart), the main
+  loop slept through Go's timers (`kernelSleep`), and an idle looper polled every
+  millisecond (`alooper.go`, now 5). It is 14 million now, and the whole process
+  uses 47 % less there. Not measured in a game yet.
 
 ## Game audio
 

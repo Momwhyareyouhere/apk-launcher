@@ -406,6 +406,7 @@ func onCallbackThread(s *aaudioStream) bool {
 // each burst and writes it to the sound server.
 func (s *aaudioStream) callbackThread(h uintptr) {
 	runtime.LockOSThread() // a guest thread keeps its OS thread, as a pthread does
+	PreciseTimers()
 	g := getg()
 	callbackThreads.Store(s, g)
 	defer func() {
@@ -474,7 +475,7 @@ func goAAudioStreamWaitForStateChange(h, input, next, timeout uintptr) int {
 	s.mu.Lock()
 	for s.state == int32(input) && time.Now().Before(deadline) {
 		s.mu.Unlock()
-		time.Sleep(time.Millisecond)
+		kernelSleep(time.Millisecond)
 		s.mu.Lock()
 	}
 	st := s.state

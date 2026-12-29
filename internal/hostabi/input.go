@@ -142,9 +142,11 @@ func PollInput() []InputEvent {
 // and max: input reaches the engine soon after it happens, not at the next
 // fixed step.
 func WaitInput(min, max time.Duration) {
-	time.Sleep(min)
+	// In the kernel directly: a Go timer would hand this thread's work to
+	// another and back, hundreds of times a second.
+	kernelSleep(min)
 	if gfx.platform != "wayland" {
-		time.Sleep(max - min)
+		kernelSleep(max - min)
 		return
 	}
 	input.mu.Lock()
@@ -158,6 +160,12 @@ func WaitInput(min, max time.Duration) {
 		events, revent int16
 	}{fd: int32(wl.fd), events: 1} // POLLIN
 	syscall.RawSyscall(syscall.SYS_POLL, uintptr(unsafe.Pointer(&pfd)), 1, uintptr((max-min)/time.Millisecond))
+}
+
+// kernelSleep sleeps for d, or less if a signal comes.
+func kernelSleep(d time.Duration) {
+	ts := syscall.NsecToTimespec(int64(d))
+	rawSysNoEnter(syscall.SYS_NANOSLEEP, uintptr(unsafe.Pointer(&ts)), 0, 0)
 }
 
 // pumpMu serializes reading the display connection: the main loop
