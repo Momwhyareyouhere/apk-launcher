@@ -11,8 +11,8 @@
 #   Flatpak runtime; the end of this script checks that
 # - no build paths in the programs (-trimpath, strip)
 #
-# Needs Go, make, a C compiler, SDL2/cairo headers, javac and the Android
-# SDK's d8 (for dexvm's framework). Light on purpose: 2 jobs, low priority.
+# Needs Go, make, a C compiler, SDL2/cairo and WebKitGTK 4.1 headers, javac and
+# the Android SDK's d8 (for dexvm's framework). Light on purpose: 2 jobs, low priority.
 set -e
 cd "$(dirname "$0")/.."
 ROOT=$PWD
@@ -33,6 +33,9 @@ echo "== the launcher and its runners"
 for p in apk-launcher rbxrt unityrt; do
 	nice go build -p 2 -trimpath -ldflags "-s -w" -o "$OUT/$p" "./cmd/$p"
 done
+echo "== rbxrt-web (web pages inside Roblox)"
+$CC -O2 -Wall -o "$OUT/rbxrt-web" webview/rbxrt-web.c $(pkg-config --cflags --libs webkit2gtk-4.1)
+strip "$OUT/rbxrt-web"
 echo "== rbxrt-arm64 (with arm64emu)"
 ARM64EMU="$SRC/arm64emu" OUT="$OUT/rbxrt-arm64" ./build-arm64.sh
 strip "$OUT/rbxrt-arm64"
@@ -49,7 +52,7 @@ echo "$VERSION-$(date +%s)" > "$OUT/VERSION"
 
 echo "== checking"
 bad=0
-for f in apk-launcher rbxrt unityrt rbxrt-arm64 unityrt-arm64 dexvm; do
+for f in apk-launcher rbxrt rbxrt-web unityrt rbxrt-arm64 unityrt-arm64 dexvm; do
 	need=$(objdump -T "$OUT/$f" | grep -o 'GLIBC_2\.[0-9]*' | sort -t. -k2 -n | tail -1)
 	echo "$f needs $need"
 	case "$need" in GLIBC_2.3[5-9] | GLIBC_2.[4-9]*) bad=1 ;; esac

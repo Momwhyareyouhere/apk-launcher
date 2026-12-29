@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds apk-launcher as an AppImage: one file with the launcher and all its
-# runners (rbxrt, unityrt, rbxrt-arm64, unityrt-arm64, dexvm).
+# runners (rbxrt with rbxrt-web, unityrt, rbxrt-arm64, unityrt-arm64, dexvm).
 #
 #   packaging/appimage/build.sh          -> dist/APK_Launcher-x86_64.AppImage
 #
@@ -9,7 +9,8 @@
 # dist/AppDir.
 #
 # The AppImage uses the PC's own graphics and sound libraries (OpenGL,
-# X11/Wayland, SDL2, cairo, PulseAudio), which every Linux desktop has.
+# X11/Wayland, SDL2, cairo, PulseAudio), which every Linux desktop has, and
+# WebKitGTK 4.1 for rbxrt-web only, the window for Roblox's web pages.
 # Light on purpose (small machine): 2 jobs, low priority.
 set -e
 cd "$(dirname "$0")/../.."

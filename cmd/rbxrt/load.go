@@ -370,6 +370,7 @@ func launchGameActivity(im *loader.Image, handle uintptr) error {
 		inner := pump
 		pump = func() int {
 			step()
+			webView.step()
 			if inner != nil {
 				mainLoopAt("nativeCallMessagesFromMainThread")
 				defer mainLoopAt("idle")
@@ -584,6 +585,16 @@ func javaBootKick(im *loader.Image) (pump func() int) {
 	}
 	initParams := hostabi.NewFakeObject(classInitArgs)
 	call("nativeAppBridgeV2InitWithParams", initParams)
+	registerWebView(im.Exports, env, session.webCookies)
+	// The app's main activity announces the app start here. The engine then
+	// creates the parts that listen on its message bus for the app's whole
+	// life; without it the web view's messages reach nobody, so Roblox's
+	// security check after a password never completes.
+	callArgs("com/roblox/engine/jni/NativeAppBridgeInterface",
+		"nativeAppBridgeAppStart__Ljava_lang_String_2Ljava_lang_String_2ZLjava_lang_String_2Ljava_lang_String_2Ljava_lang_String_2",
+		env, hostabi.FindClassHandle("com/roblox/engine/jni/NativeAppBridgeInterface"),
+		hostabi.NewJavaString("https://www.roblox.com"), hostabi.NewJavaString(appUserAgent()),
+		0, hostabi.NewJavaString(""), hostabi.NewJavaString("AppAndroidV"), hostabi.NewJavaString(""))
 	callArgs("com/roblox/engine/jni/NativeGLInterface", "setTaskSchedulerBackgroundMode",
 		env, cls, 0, hostabi.NewJavaString("ASMA.start"))
 	call("nativeAppBridgeV2StartAppWithParams", hostabi.NewFakeObject(classStartApp))

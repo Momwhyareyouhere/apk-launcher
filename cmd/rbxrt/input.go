@@ -5,10 +5,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf16"
 
 	"apk-launcher/internal/hostabi"
 	"apk-launcher/internal/loader"
@@ -43,8 +41,8 @@ import (
 // nativePassText(textBox, text, true, cursor), which commits the text and
 // ends editing (with false, as RbxKeyboard also sends per edit, the engine
 // ignores the call). The runtime is that keyboard: while a text box is
-// focused, typed characters, Backspace and Enter edit its text instead of
-// going out as key events.
+// focused, typed characters, Backspace, the cursor keys and Enter edit its text
+// instead of going out as key events, and it draws the text (textbox.go).
 
 const (
 	inputClass = "Java_com_roblox_engine_jni_NativeInputInterface_"
@@ -59,79 +57,6 @@ const (
 )
 
 var debugInput = os.Getenv("RBXRT_DEBUG_INPUT") != ""
-
-// textInput tracks the focused text box (0 when none) and what has been typed
-// into each box. The engine does not hand over a box's current text (it comes
-// as a byte[], and the JNI layer has no arrays), so a box starts empty the
-// first time it is focused and keeps what was typed when refocused.
-var textInput struct {
-	mu     sync.Mutex
-	active uintptr
-	text   map[uintptr][]rune
-	typed  map[int]bool // keys whose press typed into the box: swallow their release
-}
-
-func setupTextInput() {
-	textInput.text = map[uintptr][]rune{}
-	textInput.typed = map[int]bool{}
-	hostabi.SetFakeMethodArgFunc(classGLJava, "showKeyboard", func(box uintptr) uintptr {
-		textInput.mu.Lock()
-		textInput.active = box
-		textInput.mu.Unlock()
-		if debugInput {
-			fmt.Printf("input: text box %#x focused\n", box)
-		}
-		return 0
-	})
-	hostabi.SetFakeMethodFunc(classGLJava, "hideKeyboard", func() uintptr {
-		textInput.mu.Lock()
-		textInput.active = 0
-		textInput.mu.Unlock()
-		if debugInput {
-			fmt.Printf("input: text box unfocused\n")
-		}
-		return 0
-	})
-}
-
-// editText applies a key press to the focused text box. It reports whether
-// the key was consumed (and so must not also go out as a key event); the new
-// text, if it changed; and whether Enter was pressed.
-func editText(e hostabi.InputEvent) (box uintptr, text []rune, changed, enter, consumed bool) {
-	textInput.mu.Lock()
-	defer textInput.mu.Unlock()
-	box = textInput.active
-	if box == 0 {
-		return 0, nil, false, false, false
-	}
-	const (
-		keycodeDel     = 67
-		keycodeEnter   = 66
-		keycodeNumpadE = 160
-	)
-	t := textInput.text[box]
-	if !e.Down && textInput.typed[e.ScanCode] {
-		delete(textInput.typed, e.ScanCode)
-		return box, t, false, false, true
-	}
-	switch {
-	case e.KeyCode == keycodeEnter || e.KeyCode == keycodeNumpadE:
-		return box, t, false, e.Down, true
-	case e.KeyCode == keycodeDel:
-		if e.Down && len(t) > 0 {
-			t = t[:len(t)-1]
-			textInput.text[box] = t
-			return box, t, true, false, true
-		}
-		return box, t, false, false, true
-	case e.Down && e.Unicode >= ' ': // 0 for shortcuts; AltGr characters (@, €) count
-		t = append(t, e.Unicode)
-		textInput.text[box] = t
-		textInput.typed[e.ScanCode] = true
-		return box, t, true, false, true
-	}
-	return box, t, false, false, false
-}
 
 // inputDriver returns the per-iteration input step for the main loop, or nil
 // when the engine does not export the input natives.
@@ -151,6 +76,7 @@ func inputDriver(im *loader.Image) func() {
 	textFn := exp(glClass + "nativePassText")
 	syncFn := exp(glClass + "syncTextboxTextAndCursorPosition2")
 	returnFn := exp(glClass + "nativeReturnPressedFromOnScreenKeyboard")
+	infoFn := exp(glClass + "nativeGetTextBoxInfo")
 	// Leaving a game: after the engine reports gameDidLeave, Roblox's Java app
 	// (di.i0.t via EngineExitJavaCallback2) tells the engine to tear the game
 	// down with nativeAppBridgeV2LeaveGame (or ...LeaveGameAfterIdle). Without
@@ -248,6 +174,9 @@ func inputDriver(im *loader.Image) func() {
 			}
 		}
 		hostabi.SetCursorHidden(inGame.Load())
+		if box := textBoxToCheck(); box != 0 && infoFn != 0 {
+			hostabi.CallGuestInt3(infoFn, env, glCls, box) // the answer comes to setupTextInput
+		}
 		for _, e := range hostabi.PollInput() {
 			switch e.Kind {
 			case hostabi.InputPointer:
@@ -279,19 +208,19 @@ func inputDriver(im *loader.Image) func() {
 					}
 				}
 			case hostabi.InputKey:
-				if box, text, changed, enter, consumed := editText(e); consumed {
-					cursor := uintptr(len(utf16.Encode(text))) // a Java string index
-					if changed || enter {
-						hostabi.CallGuestInt8(syncFn, env, glCls, hostabi.NewJavaString(string(text)),
-							cursor, 0, 0, 0, 0)
+				if edit, consumed := editText(e); consumed {
+					if edit.changed || edit.enter {
+						hostabi.CallGuestInt8(syncFn, env, glCls, hostabi.NewJavaString(edit.text),
+							uintptr(edit.cursor), 0, 0, 0, 0)
 					}
-					if enter {
-						hostabi.CallGuestInt3(returnFn, env, glCls, box)
-						hostabi.CallGuestInt8(textFn, env, glCls, box,
-							hostabi.NewJavaString(string(text)), 1, cursor, 0, 0)
+					if edit.enter {
+						hostabi.CallGuestInt3(returnFn, env, glCls, edit.box)
+						hostabi.CallGuestInt8(textFn, env, glCls, edit.box,
+							hostabi.NewJavaString(edit.text), 1, uintptr(edit.cursor), 0, 0)
 					}
-					if debugInput {
-						fmt.Printf("input: text box %#x text=%q enter=%v\n", box, string(text), enter)
+					if debugInput { // never the text itself: it can be a password
+						fmt.Printf("input: text box %#x: %d characters, cursor %d, enter=%v\n",
+							edit.box, len([]rune(edit.text)), edit.cursor, edit.enter)
 					}
 					continue
 				}

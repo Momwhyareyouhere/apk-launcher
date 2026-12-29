@@ -231,6 +231,22 @@ func (k *sessionKeeper) headerLocked() string {
 	return strings.Join(out, "; ")
 }
 
+// webCookies lists the cookies ("name=value") for a page the app opens
+// (webview.go); none without a session keeper.
+func (k *sessionKeeper) webCookies() (out []string) {
+	if k == nil {
+		return nil
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, n := range k.names {
+		if v, ok := k.values[n]; ok {
+			out = append(out, n+"="+v)
+		}
+	}
+	return out
+}
+
 func (k *sessionKeeper) putLocked(name, value string) {
 	if _, ok := k.values[name]; !ok {
 		k.names = append(k.names, name)

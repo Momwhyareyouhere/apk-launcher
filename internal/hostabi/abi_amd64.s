@@ -584,6 +584,36 @@ ok5:
 		MOVQ AX, ret+16(FP)
 		RET
 
+	// func callCDirect10(fn uintptr, args *[10]uintptr) uintptr
+	//
+	// callCDirect with a tenth argument.
+	TEXT ·callCDirect10(SB), NOSPLIT|NOFRAME, $0-24
+		MOVQ fn+0(FP), R10
+		MOVQ args+8(FP), R11
+		PUSHQ BP
+		MOVQ SP, BP
+		ANDQ $-16, SP
+		SUBQ $32, SP
+		MOVQ 48(R11), AX
+		MOVQ AX, 0(SP)
+		MOVQ 56(R11), AX
+		MOVQ AX, 8(SP)
+		MOVQ 64(R11), AX
+		MOVQ AX, 16(SP)
+		MOVQ 72(R11), AX
+		MOVQ AX, 24(SP)
+		MOVQ 0(R11), DI
+		MOVQ 8(R11), SI
+		MOVQ 16(R11), DX
+		MOVQ 24(R11), CX
+		MOVQ 32(R11), R8
+		MOVQ 40(R11), R9
+		CALL R10
+		MOVQ BP, SP
+		POPQ BP
+		MOVQ AX, ret+16(FP)
+		RET
+
 
 // func callGuestOnGuestStackWide(gs *guestStack, fn uintptr, args *[guestWideArgs]uintptr, fl *[4]uint64) uintptr
 //

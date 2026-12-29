@@ -149,7 +149,9 @@ For finding out why a game waits, unityrt has test switches:
 ### What works
 
 - The Roblox app: home page, friends, menus, search
-- Signing in with Quick Sign-in, and staying signed in
+- Signing in with a password (with a 2-step verification code too) or Quick
+  Sign-in, and staying signed in
+- Typing in text boxes, with the text and a cursor shown as you type
 - Mouse and keyboard, in your own keyboard layout
 - Joining games, with the mouse locked in first person
 - Game audio
@@ -158,9 +160,7 @@ For finding out why a game waits, unityrt has test switches:
 
 Not yet:
 
-- Signing in with a password (use Quick Sign-in instead)
 - The app can stop responding after you leave a game (restart rbxrt)
-- Text you type only shows up after you click out of the text box
 - Voice chat and camera
 
 ### Requirements
@@ -176,6 +176,7 @@ Not yet:
 
 ```sh
 go build -o rbxrt ./cmd/rbxrt
+cc -O2 -o rbxrt-web webview/rbxrt-web.c $(pkg-config --cflags --libs webkit2gtk-4.1)
 ./rbxrt doctor                 # checks graphics, display and network
 ./rbxrt run ~/rbxrt-instance   # downloads Roblox on first run, then starts it
 ```
@@ -234,10 +235,22 @@ To update Roblox later:
 
 ### Signing in
 
-1. Click **Sign In**, then **Quick Sign-in**.
-2. Enter the code shown (or scan the QR code) in the Roblox app on your phone
-   or on roblox.com.
-3. You are signed in, and stay signed in the next time you start rbxrt.
+With your password:
+
+1. Click **Sign In** and type your username and password.
+2. If Roblox wants a security check or a 2-step verification code, a second
+   window opens with Roblox's own page. Finish it there; the window closes by
+   itself.
+
+With another device: click **Sign In**, then **Quick Sign-in**, and enter the
+code shown (or scan the QR code) in the Roblox app on your phone or on
+roblox.com.
+
+You stay signed in the next time you start rbxrt.
+
+The second window is the program `rbxrt-web`, which needs WebKitGTK 4.1
+(`webkit2gtk-4.1` on Arch, `libwebkit2gtk-4.1-0` on Debian and Ubuntu). The
+Flatpak already has it.
 
 Your login is saved in `~/rbxrt-instance/data/session.json`. That file is
 private to your user, but anyone who gets it can use your account: don't share
@@ -272,8 +285,9 @@ An *instance* is one Roblox installation. You can have several.
 
 - **Nothing shows up / graphics errors:** run `./rbxrt doctor` and check the
   lines marked `FAIL`.
-- **Stuck at a captcha or "challenge" after entering a password:** use Quick
-  Sign-in.
+- **Black screen after entering a password:** the window for Roblox's security
+  check could not open. Install WebKitGTK 4.1 (see [Signing in](#signing-in)),
+  or use Quick Sign-in.
 - **Something else:** Roblox's log is in `~/rbxrt-instance/data/appData/logs/`.
   More debug switches are listed in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
@@ -288,7 +302,7 @@ checks it before every start. No Roblox code is included in this repository.
 - [x] Start the Roblox app
 - [x] Graphics, mouse and keyboard
 - [x] Sign in and stay signed in
-- [ ] Password sign-in
+- [x] Password sign-in
 - [x] Joining games
 - [x] Game audio
 - [ ] ARM64 engine through arm64emu (boots and draws; far too slow to play)

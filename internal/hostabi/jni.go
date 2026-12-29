@@ -540,7 +540,11 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 			args := jniCallArgs(id-jniNewObject, jniMethod(a2).sig, a3, a4, a5)
 			jniObjMu.Lock()
 			jniCtorArgs[obj] = args
+			made := jniCtorFuncs[jniObjClasses[obj]]
 			jniObjMu.Unlock()
+			if made != nil {
+				made(jniAllCallArgs(id-jniNewObject, jniMethod(a2).sig, a3))
+			}
 		}
 		return obj
 	case jniIsInstanceOf:
@@ -657,7 +661,7 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 // vaListArgs, when set, reads the first three arguments of a va_list in
 // another layout (ARM64's, in the arm64emu mode) than x86-64's, as
 // jniCallArgs gives them (kinds from jniParamKinds).
-var vaListArgs func(p uintptr, kinds [3]byte) [3]uintptr
+var vaListArgs func(p uintptr, kinds []byte) []uintptr
 
 // jniCallArgs returns the first three arguments of a Call<Type>Method call in
 // any of its three forms: varargs (they are in the next registers), V (a
@@ -686,10 +690,35 @@ func jniCallArgs(form uintptr, sig string, a3, a4, a5 uintptr) [3]uintptr {
 	if a3 == 0 {
 		return [3]uintptr{}
 	}
+	var out [3]uintptr
+	copy(out[:], readVaList(a3, kinds[:]))
+	return out
+}
+
+// jniAllCallArgs is jniCallArgs for every argument of a call with a va_list
+// or a jvalue array (the forms C++ code makes); nil for the varargs form.
+func jniAllCallArgs(form uintptr, sig string, p uintptr) []uintptr {
+	kinds := jniAllParamKinds(sig)
+	if p == 0 || form == 0 {
+		return nil
+	}
+	if form == 2 {
+		out := make([]uintptr, len(kinds))
+		for i := range out {
+			out[i] = ld64(p + uintptr(8*i))
+		}
+		return out
+	}
+	return readVaList(p, kinds)
+}
+
+// readVaList reads one argument per kind from a va_list, without advancing it.
+func readVaList(a3 uintptr, kinds []byte) []uintptr {
 	if vaListArgs != nil {
 		return vaListArgs(a3, kinds)
 	}
-	var out [3]uintptr
+	isFP := func(i int) bool { return kinds[i] == 'F' || kinds[i] == 'D' }
+	out := make([]uintptr, len(kinds))
 	gp, fp := uint32(ld64(a3)), uint32(ld64(a3)>>32)
 	overflow := ld64(a3 + 8)
 	regSave := ld64(a3 + 16)
@@ -719,12 +748,17 @@ func jniCallArgs(form uintptr, sig string, a3, a4, a5 uintptr) [3]uintptr {
 // jniParamKinds gives the first letter of a method signature's first three
 // parameter types ('I', 'F', 'L', '[', ...; 0 where there is none).
 func jniParamKinds(sig string) (kinds [3]byte) {
+	copy(kinds[:], jniAllParamKinds(sig))
+	return kinds
+}
+
+// jniAllParamKinds is jniParamKinds for all of a signature's parameters.
+func jniAllParamKinds(sig string) (kinds []byte) {
 	if sig == "" || sig[0] != '(' {
-		return kinds
+		return nil
 	}
-	i := 1
-	for n := 0; n < len(kinds) && i < len(sig) && sig[i] != ')'; n++ {
-		kinds[n] = sig[i]
+	for i := 1; i < len(sig) && sig[i] != ')'; i++ {
+		kinds = append(kinds, sig[i])
 		for i < len(sig) && sig[i] == '[' {
 			i++
 		}
@@ -733,7 +767,6 @@ func jniParamKinds(sig string) (kinds [3]byte) {
 				i++
 			}
 		}
-		i++
 	}
 	return kinds
 }
@@ -743,7 +776,7 @@ func jniFirstCallArg(form, p uintptr) uintptr {
 		return 0
 	}
 	if form == 1 && vaListArgs != nil {
-		return vaListArgs(p, [3]byte{'L'})[0]
+		return vaListArgs(p, []byte{'L'})[0]
 	}
 	switch form {
 	case 1: // Call<Type>MethodV

@@ -241,11 +241,11 @@ func arm64GuestCall(fn uintptr, ints []uintptr, floats []float32) uintptr {
 // the saved v registers (16 bytes each), then the stack. A float comes back as
 // its 32 bits (a variadic float travels as a double), like in a jvalue.
 // The va_list itself is not advanced.
-func arm64VaListArgs(p uintptr, kinds [3]byte) [3]uintptr {
+func arm64VaListArgs(p uintptr, kinds []byte) []uintptr {
 	stack, grTop, vrTop := ld64(p), ld64(p+8), ld64(p+16)
 	grOffs := *(*int32)(unsafe.Pointer(p + 24))
 	vrOffs := *(*int32)(unsafe.Pointer(p + 28))
-	var out [3]uintptr
+	out := make([]uintptr, len(kinds))
 	for i, k := range kinds {
 		if k == 0 {
 			break

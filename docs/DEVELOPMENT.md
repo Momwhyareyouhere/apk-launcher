@@ -140,6 +140,9 @@ engine, and rbxrt makes the same calls (`cmd/rbxrt/input.go`):
 - text boxes: the engine calls `showKeyboard(box)`/`hideKeyboard()`; while a
   box is focused, edits go to `syncTextboxTextAndCursorPosition2(text, cursor)`
   and Enter to `nativeReturnPressedFromOnScreenKeyboard` + `nativePassText`.
+  The engine hides the box's text meanwhile, because Android's own text view
+  draws it; rbxrt draws the text and a cursor over the frame instead
+  (`cmd/rbxrt/textbox.go`, `internal/hostabi/overlay.go`), passwords as dots.
 
 Keyboard layouts come from libxkbcommon (`internal/hostabi/xkb.go`): the
 compositor's keymap on Wayland, the X server's on X11, with the locale's compose
@@ -174,8 +177,27 @@ The engine keeps cookies in memory. The Java app registers a cookie handler
 `users.roblox.com/v1/users/authenticated` who the login belongs to
 (`cmd/rbxrt/session.go`).
 
-Password sign-in stops at Roblox's challenge (`ChallengeHybridWebView`), which
-needs an Android web view.
+## Web pages
+
+Roblox opens some pages, among them the security check after a password, in the
+Java app's web view. rbxrt answers the engine's `WebView` protocol
+(`cmd/rbxrt/webview.go`) and shows the page with the helper `rbxrt-web`
+(`webview/rbxrt-web.c`, GTK 3 and WebKitGTK 4.1), found through `RBXRT_WEB`,
+beside rbxrt or in `PATH`. Build it with:
+
+```
+cc -O2 -o rbxrt-web webview/rbxrt-web.c $(pkg-config --cflags --libs webkit2gtk-4.1)
+```
+
+- Pages get the app's user agent and login cookies. Only pages on roblox.com can
+  call the app (`__globalRobloxAndroidBridge__.executeRoblox`); their messages
+  go to `WebViewProtocol.signalJavascriptCallback`.
+- The engine listens for those messages only after
+  `NativeAppBridgeInterface.nativeAppBridgeAppStart`, which the app's main
+  activity calls at start-up. Without it they are delivered when the window is
+  closed, and the sign-in never completes.
+- rbxrt logs which site a page is on and which function it calls, never the
+  content.
 
 ## Security details
 

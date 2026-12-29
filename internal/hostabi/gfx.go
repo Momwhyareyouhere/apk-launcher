@@ -399,6 +399,12 @@ func countFrame() {
 // while the finished frame is still in the back buffer (screenshots).
 var swapHook func(frame int64)
 
+// overlayHook draws over the finished frame, before swapHook sees it.
+var overlayHook atomic.Pointer[func()]
+
+// SetOverlayHook installs f to draw over every frame, on the render thread.
+func SetOverlayHook(f func()) { overlayHook.Store(&f) }
+
 // SetSwapHook installs f to run before every eglSwapBuffers.
 func SetSwapHook(f func(frame int64)) { swapHook = f }
 
@@ -411,6 +417,9 @@ func goEglSwapBuffers(display, surface uintptr) uintptr {
 		writeStderrRaw(fmt.Sprintf("rbxrt: gfx: swap %d: last 60 frames: %s\n", n, glCallCounts()))
 	}
 	pumpWindow()
+	if h := overlayHook.Load(); h != nil {
+		(*h)()
+	}
 	if h := swapHook; h != nil {
 		h(atomic.LoadInt64(&eglSwapCount))
 	}

@@ -141,6 +141,16 @@ func SetFakeMethodCallFunc(class, method string, f func(obj uintptr, sig string,
 	jniMethodCallFuncs[[2]string{class, method}] = f
 }
 
+var jniCtorFuncs = map[string]func(args []uintptr){} // class -> constructor observer
+
+// SetFakeConstructorFunc runs f with all the arguments (floats as their bits)
+// each time the engine constructs an object of class.
+func SetFakeConstructorFunc(class string, f func(args []uintptr)) {
+	jniObjMu.Lock()
+	defer jniObjMu.Unlock()
+	jniCtorFuncs[class] = f
+}
+
 // ConstructorArgs returns the first arguments the engine passed to the
 // constructor of an object it created with NewObject (new Scanner(stream)).
 func ConstructorArgs(obj uintptr) [3]uintptr {

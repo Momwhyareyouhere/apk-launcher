@@ -114,6 +114,11 @@ func callCOnGuestStack(gs *guestStack, fn uintptr, args *[9]uintptr) uintptr
 //go:noescape
 func callCDirect(fn uintptr, args *[9]uintptr) uintptr
 
+// callCDirect10 is callCDirect with a tenth argument.
+//
+//go:noescape
+func callCDirect10(fn uintptr, args *[10]uintptr) uintptr
+
 // hostDlopen loads a host shared object into the process and returns its handle
 // (0 on failure). It runs the call on the guest stack, where a driver's
 // initialization has room to breathe.
