@@ -10,6 +10,7 @@ import (
 	"runtime/pprof"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -740,6 +741,7 @@ func holdForRendering(im *loader.Image, pump func() int) {
 	done := make(chan struct{})
 	go func() {
 		last := make([]int64, 4)
+		debugThreads := os.Getenv("RBXRT_DEBUG_THREADS") != ""
 		seen := map[uintptr]uintptr{}
 		tick := time.NewTicker(512 * time.Millisecond)
 		defer tick.Stop()
@@ -757,8 +759,11 @@ func holdForRendering(im *loader.Image, pump func() int) {
 					inits, ctxs, cur, swaps)
 				last[0], last[1], last[2], last[3] = inits, ctxs, cur, swaps
 			}
+			if !debugThreads {
+				continue
+			}
 			for _, ts := range hostabi.GuestThreadsSnapshot() {
-				if os.Getenv("RBXRT_DEBUG_THREADS") == "" || seen[ts.Base] == ts.RetPC {
+				if seen[ts.Base] == ts.RetPC {
 					continue
 				}
 				seen[ts.Base] = ts.RetPC
@@ -980,14 +985,20 @@ func gdbStop(bias uintptr) {
 
 // mainLoopStep records what the "Java main" loop is doing and since when, so a
 // thread dump can say where a stuck loop (no input reaching the engine) is.
-var mainLoopStep atomic.Value // mainLoopState
+// It is set several times per frame, so setting it must not allocate.
+var mainLoopStep mainLoopState
 
 type mainLoopState struct {
+	mu    sync.Mutex
 	what  string
 	since time.Time
 }
 
-func mainLoopAt(what string) { mainLoopStep.Store(mainLoopState{what, time.Now()}) }
+func mainLoopAt(what string) {
+	mainLoopStep.mu.Lock()
+	mainLoopStep.what, mainLoopStep.since = what, time.Now()
+	mainLoopStep.mu.Unlock()
+}
 
 // dumpGuestThreads prints every guest thread's most recent host call and its
 // guest frame chain (image offsets), for finding what a stuck engine waits on.
@@ -1002,8 +1013,11 @@ func dumpGuestThreads(im *loader.Image, tag string) {
 		fmt.Fprintf(os.Stderr, "%s: emulated threads:\n", tag)
 		emulatorThreadDump()
 	}
-	if st, ok := mainLoopStep.Load().(mainLoopState); ok {
-		fmt.Fprintf(os.Stderr, "%s: java main loop: %s for %v\n", tag, st.what, time.Since(st.since).Round(time.Millisecond))
+	mainLoopStep.mu.Lock()
+	what, since := mainLoopStep.what, mainLoopStep.since
+	mainLoopStep.mu.Unlock()
+	if what != "" {
+		fmt.Fprintf(os.Stderr, "%s: java main loop: %s for %v\n", tag, what, time.Since(since).Round(time.Millisecond))
 	}
 	// Guest threads first: this only reads memory. The goroutine dump below
 	// stops the world, which waits forever if a guest thread spins in engine

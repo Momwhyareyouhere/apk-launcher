@@ -65,8 +65,9 @@ type InputEvent struct {
 var input struct {
 	mu     sync.Mutex
 	events []InputEvent
-	x, y   float32 // last pointer position
-	meta   int     // current Android meta state
+	spare  []InputEvent // the other buffer, see PollInput
+	x, y   float32      // last pointer position
+	meta   int          // current Android meta state
 
 	// Client-side key repeat (Wayland leaves it to the client; X11 repeats
 	// on its own): the held key and when it next repeats.
@@ -126,12 +127,13 @@ func pushInput(e InputEvent) {
 // PollInput returns the events queued since the last call, oldest first. It
 // also gives the window backend a chance to read new events from the display
 // server (X11 is read here; Wayland is also read before each frame).
+// The slice is good until the next call.
 func PollInput() []InputEvent {
 	pumpWindow()
 	repeatKeys()
 	input.mu.Lock()
 	ev := input.events
-	input.events = nil
+	input.events, input.spare = input.spare[:0], ev
 	input.mu.Unlock()
 	return ev
 }

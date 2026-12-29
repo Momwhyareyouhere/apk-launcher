@@ -75,7 +75,14 @@ const (
 // the conversions the engine is expected to use are implemented; anything
 // unrecognised is passed through verbatim, which is more useful than failing.
 func formatC(format string, v *vaList) []byte {
-	out := make([]byte, 0, len(format)+16)
+	return appendC(make([]byte, 0, len(format)+16), format, v)
+}
+
+// appendC is formatC into out, which it returns grown. It allocates nothing if
+// out has the room.
+func appendC(out []byte, format string, v *vaList) []byte {
+	start := len(out)
+	var tmp [80]byte // digits of a number
 	i := 0
 	for i < len(format) {
 		c := format[i]
@@ -209,7 +216,7 @@ func formatC(format string, v *vaList) []byte {
 			} else if flags&flagSpace != 0 {
 				sign = " "
 			}
-			out = appendPadded(out, sign, "", strconv.FormatUint(mag, 10), width, prec, flags)
+			out = appendPadded(out, sign, "", bytesStr(strconv.AppendUint(tmp[:0], mag, 10)), width, prec, flags)
 
 		case 'u', 'o', 'x', 'X':
 			x := v.gp()
@@ -223,14 +230,14 @@ func formatC(format string, v *vaList) []byte {
 			var digits, prefix string
 			switch conv {
 			case 'u':
-				digits = strconv.FormatUint(val, 10)
+				digits = bytesStr(strconv.AppendUint(tmp[:0], val, 10))
 			case 'o':
-				digits = strconv.FormatUint(val, 8)
+				digits = bytesStr(strconv.AppendUint(tmp[:0], val, 8))
 				if flags&flagHash != 0 && (len(digits) == 0 || digits[0] != '0') {
 					prefix = "0"
 				}
 			case 'x':
-				digits = strconv.FormatUint(val, 16)
+				digits = bytesStr(strconv.AppendUint(tmp[:0], val, 16))
 				if flags&flagHash != 0 && val != 0 {
 					prefix = "0x"
 				}
@@ -244,11 +251,11 @@ func formatC(format string, v *vaList) []byte {
 
 		case 'c':
 			ch := byte(v.gp())
-			out = appendPadded(out, "", "", string([]byte{ch}), width, -1, flags&^flagZero)
+			out = appendPadded(out, "", "", bytesStr(append(tmp[:0], ch)), width, -1, flags&^flagZero)
 
 		case 's':
 			p := v.gp()
-			s := cstr(uintptr(p))
+			s := guestStr(uintptr(p))
 			if p == 0 {
 				s = "(null)"
 			}
@@ -262,13 +269,13 @@ func formatC(format string, v *vaList) []byte {
 			if p == 0 {
 				out = appendPadded(out, "", "", "(nil)", width, -1, flags&^flagZero)
 			} else {
-				out = appendPadded(out, "", "0x", strconv.FormatUint(p, 16), width, -1, flags&^flagZero)
+				out = appendPadded(out, "", "0x", bytesStr(strconv.AppendUint(tmp[:0], p, 16)), width, -1, flags&^flagZero)
 			}
 
 		case 'n':
 			p := v.gp()
 			if p != 0 {
-				*(*int32)(unsafe.Pointer(uintptr(p))) = int32(len(out))
+				*(*int32)(unsafe.Pointer(uintptr(p))) = int32(len(out) - start)
 			}
 
 		case 'f', 'F', 'e', 'E', 'g', 'G', 'a', 'A':
@@ -289,13 +296,13 @@ func formatC(format string, v *vaList) []byte {
 			var body string
 			switch conv {
 			case 'f', 'F':
-				body = strconv.FormatFloat(x, 'f', p, 64)
+				body = bytesStr(strconv.AppendFloat(tmp[:0], x, 'f', p, 64))
 			case 'e', 'E':
-				body = strconv.FormatFloat(x, 'e', p, 64)
+				body = bytesStr(strconv.AppendFloat(tmp[:0], x, 'e', p, 64))
 			case 'g', 'G':
-				body = strconv.FormatFloat(x, 'g', p, 64)
+				body = bytesStr(strconv.AppendFloat(tmp[:0], x, 'g', p, 64))
 			case 'a', 'A':
-				body = strconv.FormatFloat(x, 'x', p, 64)
+				body = bytesStr(strconv.AppendFloat(tmp[:0], x, 'x', p, 64))
 			}
 			if conv == 'F' || conv == 'E' || conv == 'G' || conv == 'A' {
 				body = strings.ToUpper(body)
@@ -375,7 +382,10 @@ func goVsnprintf(str, size, format, ap uintptr) int {
 	// return the real formatted length. (An earlier boot-time shortcut that
 	// returned an empty string, or the format's own length, left every
 	// engine-formatted string empty - log file names, paths, URLs.)
-	out := formatC(cstr(format), (*vaList)(unsafe.Pointer(ap)))
+	s := getScratch()
+	defer s.put()
+	s.b = appendC(s.b, guestStr(format), (*vaList)(unsafe.Pointer(ap)))
+	out := s.b
 	n := len(out)
 	if size != 0 {
 		limit := int64(size) - 1
@@ -407,7 +417,10 @@ func goVsnprintfChk(a1, a2, a3, a4, a5, a6 uintptr) int {
 //
 //go:noinline
 func goVsprintf(str, format, ap uintptr) int {
-	out := formatC(cstr(format), (*vaList)(unsafe.Pointer(ap)))
+	s := getScratch()
+	defer s.put()
+	s.b = appendC(s.b, guestStr(format), (*vaList)(unsafe.Pointer(ap)))
+	out := s.b
 	copyToGuest(str, out)
 	*(*byte)(unsafe.Pointer(str + uintptr(len(out)))) = 0
 	return len(out)

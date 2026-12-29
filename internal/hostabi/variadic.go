@@ -72,7 +72,10 @@ func goVariadic(id, save, overflow uintptr) int {
 		return 0
 	}
 	d := variadicDescs[id]
-	v := &vaList{gpOffset: 0, fpOffset: 48, overflow: overflow, regSave: save}
+	s := getScratch()
+	defer s.put()
+	v := &s.args
+	*v = vaList{gpOffset: 0, fpOffset: 48, overflow: overflow, regSave: save}
 
 	var fixed [3]uintptr
 	for i := 0; i < d.fixedGP; i++ {
@@ -81,18 +84,18 @@ func goVariadic(id, save, overflow uintptr) int {
 
 	switch d.kind {
 	case vkSnprintf:
-		out := formatC(cstr(fixed[2]), v)
+		out := s.format(guestStr(fixed[2]), v)
 		return copyOutBounded(fixed[0], fixed[1], out)
 	case vkSprintf:
-		out := formatC(cstr(fixed[1]), v)
+		out := s.format(guestStr(fixed[1]), v)
 		copyToGuest(fixed[0], out)
 		*(*byte)(unsafe.Pointer(fixed[0] + uintptr(len(out)))) = 0
 		return len(out)
 	case vkPrintf:
-		out := formatC(cstr(fixed[0]), v)
+		out := s.format(guestStr(fixed[0]), v)
 		return writeStream(stdoutPtr, out)
 	case vkFprintf:
-		out := formatC(cstr(fixed[1]), v)
+		out := s.format(guestStr(fixed[1]), v)
 		return writeStream(fixed[0], out)
 	case vkSscanf:
 		return runSscanf(fixed[0], fixed[1], v)
@@ -101,7 +104,7 @@ func goVariadic(id, save, overflow uintptr) int {
 	case vkScanf:
 		return runFscanf(stdinPtr, fixed[0], v)
 	case vkSyslog:
-		out := formatC(cstr(fixed[1]), v)
+		out := s.format(guestStr(fixed[1]), v)
 		writeStderrRaw(fmt.Sprintf("rbxrt: syslog<%d>: %s\n", int32(fixed[0]), out))
 		return 0
 	}
@@ -169,7 +172,9 @@ func put32(b []byte, v uint32) {
 //
 //go:noinline
 func goVfprintf(stream, format, ap uintptr) int {
-	out := formatC(cstr(format), (*vaList)(unsafe.Pointer(ap)))
+	s := getScratch()
+	defer s.put()
+	out := s.format(guestStr(format), (*vaList)(unsafe.Pointer(ap)))
 	return writeStream(stream, out)
 }
 
@@ -177,7 +182,9 @@ func goVfprintf(stream, format, ap uintptr) int {
 //
 //go:noinline
 func goVprintf(format, ap uintptr) int {
-	out := formatC(cstr(format), (*vaList)(unsafe.Pointer(ap)))
+	s := getScratch()
+	defer s.put()
+	out := s.format(guestStr(format), (*vaList)(unsafe.Pointer(ap)))
 	return writeStream(stdoutPtr, out)
 }
 

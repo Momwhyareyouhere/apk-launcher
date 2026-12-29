@@ -164,11 +164,7 @@ func cstr(p uintptr) string {
 		return ""
 	}
 	n := int(goStrnlen(p, 1<<20))
-	b := make([]byte, n)
-	for i := 0; i < n; i++ {
-		b[i] = *(*byte)(unsafe.Pointer(p + uintptr(i)))
-	}
-	return string(b)
+	return string(unsafe.Slice((*byte)(unsafe.Pointer(p)), n))
 }
 
 // --- fatal exits ---------------------------------------------------------
@@ -453,7 +449,7 @@ func writeStderrRaw(s string) {
 // --- environment ---------------------------------------------------------
 
 //go:noinline
-func goGetenv(name uintptr) uintptr { return envGet(cstr(name)) }
+func goGetenv(name uintptr) uintptr { return envGet(guestStr(name)) }
 
 //go:noinline
 func goSetenv(name, value, overwrite uintptr) int {

@@ -545,8 +545,11 @@ func scanfCore(fmtv string, src *scanSrc, v *vaList) int {
 // goSscanf implements sscanf(const char *str, const char *fmt, ...) — variadic,
 // reached through goVariadic.
 func runSscanf(strp, fmtp uintptr, v *vaList) int {
-	src := &scanSrc{s: []byte(cstr(strp))}
-	return scanfCore(cstr(fmtp), src, v)
+	sc := getScratch()
+	defer sc.put()
+	in := guestStr(strp)
+	sc.scan.s = unsafe.Slice(unsafe.StringData(in), len(in)) // only read
+	return scanfCore(guestStr(fmtp), &sc.scan, v)
 }
 
 // goFscanfEntry implements fscanf(FILE *stream, const char *fmt, ...).
@@ -555,8 +558,10 @@ func runFscanf(stream, fmtp uintptr, v *vaList) int {
 	if cf == nil {
 		return -1
 	}
-	src := &scanSrc{cf: cf}
-	return scanfCore(cstr(fmtp), src, v)
+	sc := getScratch()
+	defer sc.put()
+	sc.scan.cf = cf
+	return scanfCore(guestStr(fmtp), &sc.scan, v)
 }
 
 // goVsscanf implements vsscanf(const char *str, const char *fmt, va_list ap).

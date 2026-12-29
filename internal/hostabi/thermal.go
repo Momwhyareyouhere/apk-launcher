@@ -4,8 +4,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -36,41 +38,96 @@ func init() {
 	reg("AThermal_getThermalHeadroomThresholds", goAThermalGetHeadroomThresholds)
 }
 
+// thermalZone is a sensor with a critical trip point, its file kept open.
+type thermalZone struct {
+	fd   int
+	crit float32 // thousandths of a degree
+}
+
+var thermal struct {
+	mu    sync.Mutex
+	found bool
+	zones []thermalZone
+	buf   [32]byte
+	read  time.Time
+	value float32
+	ok    bool
+}
+
+// thermalMaxAge is how long a reading is good for: the engine asks more often
+// than the temperature changes.
+const thermalMaxAge = 2 * time.Second
+
 // thermalHeadroom returns the hottest zone's temp/critical, and false when
 // the host exposes no zone with a critical trip point.
 func thermalHeadroom() (float32, bool) {
-	zones, _ := filepath.Glob("/sys/class/thermal/thermal_zone*")
-	best, found := float32(0), false
-	for _, z := range zones {
-		temp, ok := readMilli(filepath.Join(z, "temp"))
-		if !ok {
+	t := &thermal
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.read.IsZero() && time.Since(t.read) < thermalMaxAge {
+		return t.value, t.ok
+	}
+	if !t.found {
+		t.found, t.zones = true, thermalZones()
+	}
+	t.read, t.value, t.ok = time.Now(), 0, false
+	for _, z := range t.zones {
+		n, err := syscall.Pread(z.fd, t.buf[:], 0)
+		if err != nil {
 			continue
 		}
-		trips, _ := filepath.Glob(filepath.Join(z, "trip_point_*_type"))
+		if h := float32(leadingInt(t.buf[:n])) / z.crit; !t.ok || h > t.value {
+			t.value, t.ok = h, true
+		}
+	}
+	return t.value, t.ok
+}
+
+// thermalZones opens the zones that have a critical trip point.
+func thermalZones() []thermalZone {
+	var zones []thermalZone
+	dirs, _ := filepath.Glob("/sys/class/thermal/thermal_zone*")
+	for _, d := range dirs {
+		low := int64(0) // the lowest critical trip point
+		trips, _ := filepath.Glob(filepath.Join(d, "trip_point_*_type"))
 		for _, t := range trips {
 			b, err := os.ReadFile(t)
 			if err != nil || strings.TrimSpace(string(b)) != "critical" {
 				continue
 			}
-			crit, ok := readMilli(strings.TrimSuffix(t, "_type") + "_temp")
-			if !ok || crit <= 0 {
-				continue
-			}
-			if h := float32(temp) / float32(crit); !found || h > best {
-				best, found = h, true
+			b, _ = os.ReadFile(strings.TrimSuffix(t, "_type") + "_temp")
+			if c := leadingInt(b); c > 0 && (low == 0 || c < low) {
+				low = c
 			}
 		}
+		if low == 0 {
+			continue
+		}
+		fd, err := syscall.Open(filepath.Join(d, "temp"), syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
+		if err == nil {
+			zones = append(zones, thermalZone{fd, float32(low)})
+		}
 	}
-	return best, found
+	return zones
 }
 
-func readMilli(path string) (int64, bool) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return 0, false
+// leadingInt is the decimal number b starts with.
+func leadingInt(b []byte) int64 {
+	n, neg := int64(0), false
+	for i, c := range b {
+		if i == 0 && c == '-' {
+			neg = true
+			continue
+		}
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + int64(c-'0')
 	}
-	v, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-	return v, err == nil
+	if neg {
+		return -n
+	}
+	return n
 }
 
 //go:noinline

@@ -600,7 +600,9 @@ func goSocket(domain, typ, proto uintptr) int {
 	if r >= 0 {
 		netFDs.Store(uintptr(r), struct{}{})
 	}
-	traceNet("socket", 0, r, fmt.Sprintf(", domain=%d type=%#x", domain, typ))
+	if debugNet {
+		traceNet("socket", 0, r, fmt.Sprintf(", domain=%d type=%#x", domain, typ))
+	}
 	return r
 }
 
@@ -632,21 +634,27 @@ func goAccept4(fd, addr, addrlen, flags uintptr) int {
 //go:noinline
 func goConnect(fd, addr, addrlen uintptr) int {
 	r := sysRet(rawSys(nSysConnect, fd, addr, addrlen))
-	traceNet("connect", fd, r, ", "+sockaddrString(addr, addrlen))
+	if debugNet {
+		traceNet("connect", fd, r, ", "+sockaddrString(addr, addrlen))
+	}
 	return r
 }
 
 //go:noinline
 func goSendto(fd, buf, n, flags, addr, addrlen uintptr) int {
 	r := sysRet(rawSys6(nSysSendto, fd, buf, n, flags, addr, addrlen))
-	traceNet("sendto", fd, r, fmt.Sprintf(", n=%d", n)+netBytes(buf, r))
+	if debugNet {
+		traceNet("sendto", fd, r, fmt.Sprintf(", n=%d", n)+netBytes(buf, r))
+	}
 	return r
 }
 
 //go:noinline
 func goRecvfrom(fd, buf, n, flags, addr, addrlen uintptr) int {
 	r := sysRet(rawSys6(nSysRecvfrom, fd, buf, n, flags, addr, addrlen))
-	traceNet("recvfrom", fd, r, fmt.Sprintf(", n=%d", n)+netBytes(buf, r))
+	if debugNet {
+		traceNet("recvfrom", fd, r, fmt.Sprintf(", n=%d", n)+netBytes(buf, r))
+	}
 	return r
 }
 
@@ -682,7 +690,9 @@ func goSetsockopt(fd, level, optname, optval, optlen uintptr) int {
 //go:noinline
 func goGetsockopt(fd, level, optname, optval, optlen uintptr) int {
 	r := sysRet(rawSys6(nSysGetsockopt, fd, level, optname, optval, optlen, 0))
-	traceNet("getsockopt", fd, r, fmt.Sprintf(", level=%d opt=%d", level, optname))
+	if debugNet {
+		traceNet("getsockopt", fd, r, fmt.Sprintf(", level=%d opt=%d", level, optname))
+	}
 	return r
 }
 

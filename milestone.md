@@ -201,6 +201,13 @@ RetroStudio at 60 fps, with a join in 2.4 s. The start page for 38 s takes
   Go heap, which is never collected (`gcinhibit.go`): 1.7 GB after a few minutes
   in a game, so a PC with 4 GB swapped and stuttered. In a game the heap still
   grows by about 0.3 MB a second.
+- **No garbage from busy calls.** The Go heap grew by 0.3 to 0.5 MB a second in
+  a game because the collector is off and text formatting, `recvfrom`, the main
+  loop's marker, the thermal sensors and asset names allocated on every call.
+  They reuse buffers now (`internal/hostabi/scratch.go`); `scratch_test.go`
+  fails if one of them allocates again. On the start page the heap grew by
+  0.1 MB in 30 seconds, and in a game by 2.8 MB in 3.7 minutes (about 0.05 GB
+  an hour).
 
 ## Game audio
 

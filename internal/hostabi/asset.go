@@ -135,6 +135,7 @@ type aAssetManager struct {
 	entries map[string]*zip.File
 	dir     string
 	missing map[string]bool
+	found   map[string]*aAsset // by the name the engine used; see open
 }
 
 var (
@@ -152,7 +153,8 @@ func assetManager() *aAssetManager {
 	if assetMgr != nil {
 		return assetMgr
 	}
-	m := &aAssetManager{entries: map[string]*zip.File{}, missing: map[string]bool{}}
+	m := &aAssetManager{entries: map[string]*zip.File{}, missing: map[string]bool{},
+		found: map[string]*aAsset{}}
 	if apk := os.Getenv("RBXRT_APK"); apk != "" {
 		zr, err := zip.OpenReader(apk)
 		if err != nil {
@@ -194,7 +196,30 @@ func assetCandidates(name string) []string {
 	return c
 }
 
+// open finds an asset. The engine opens the same ones over and over, so where a
+// name was found, or that it was not, is remembered. name may be guest memory.
 func (m *aAssetManager) open(name string) *aAsset {
+	m.mu.Lock()
+	at := m.found[name]
+	missing := m.missing[name]
+	m.mu.Unlock()
+	if at != nil {
+		return &aAsset{name: at.name, size: at.size, file: at.file, offset: at.offset, entry: at.entry}
+	}
+	if missing && !debugAsset {
+		return nil
+	}
+	name = strings.Clone(name)
+	a := m.find(name)
+	if a != nil {
+		m.mu.Lock()
+		m.found[name] = &aAsset{name: a.name, size: a.size, file: a.file, offset: a.offset, entry: a.entry}
+		m.mu.Unlock()
+	}
+	return a
+}
+
+func (m *aAssetManager) find(name string) *aAsset {
 	for _, c := range assetCandidates(name) {
 		if m.dir != "" {
 			file := filepath.Join(m.dir, c)
@@ -253,7 +278,7 @@ func goAAssetManagerFromJava(env, obj uintptr) uintptr {
 //go:noinline
 func goAAssetManagerOpen(mgr, name, mode uintptr) uintptr {
 	m := assetManager()
-	a := m.open(cstr(name))
+	a := m.open(guestStr(name))
 	if a == nil {
 		return 0
 	}
