@@ -257,8 +257,18 @@ func (g *gui) playOrStop(c *card) {
 		c.play.Disable()
 		c.state.SetText("Stopping…")
 		go func() {
-			launcher.Stop(in, 5*time.Second)
-			fyne.Do(g.updateStates)
+			err := launcher.Stop(in, 5*time.Second)
+			g.mu.Lock()
+			if err != nil || g.started[in.Name] == nil { // else the wait below clears it
+				delete(g.stopping, in.Name)
+			}
+			g.mu.Unlock()
+			fyne.Do(func() {
+				g.updateStates()
+				if err != nil && launcher.Running(in) {
+					dialog.ShowError(err, g.win)
+				}
+			})
 		}()
 		return
 	}

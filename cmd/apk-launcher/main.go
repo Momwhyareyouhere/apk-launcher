@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -59,6 +60,13 @@ func run(args []string) error {
 	if len(args) > 0 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		fmt.Println(usage)
 		return nil
+	}
+	if len(args) == 3 && args[0] == launcher.StopHelperCommand {
+		pid, err := strconv.Atoi(args[2])
+		if err != nil {
+			return err
+		}
+		return launcher.StopHelper(args[1], pid)
 	}
 	s, err := launcher.OpenDefault()
 	if err != nil {
@@ -134,6 +142,8 @@ func run(args []string) error {
 			state := "stopped"
 			if pid := launcher.Pid(in); pid != 0 {
 				state = fmt.Sprintf("running (pid %d)", pid)
+			} else if launcher.Running(in) {
+				state = "running"
 			}
 			runner := string(in.App.Runner)
 			if in.Arm64 {
@@ -163,6 +173,8 @@ func run(args []string) error {
 			in.Added.Local().Format("2006-01-02 15:04"), in.Dir(), in.AppPath(), in.DataDir(), in.LogPath())
 		if pid := launcher.Pid(in); pid != 0 {
 			fmt.Printf("state:    running (pid %d)\n", pid)
+		} else if launcher.Running(in) {
+			fmt.Printf("state:    running (started from another launcher window)\n")
 		} else {
 			fmt.Printf("state:    stopped\n")
 		}

@@ -51,7 +51,8 @@ into a new instance, checked against Roblox's own signature. You choose: the PC
 version (x86_64, recommended: it runs directly on your processor) or the phone
 version (ARM64, emulated: much slower). The download site has no PC engine for
 versions after 2.748, so the PC version can be older than the phone one.
-Games keep running when the window is closed.
+Games keep running when the window is closed. Open it again and it
+shows them as running and can stop them, in the Flatpak too.
 
 **ARM64 mode.** The launcher keeps its own copy of
 [arm64emu](https://github.com/Momwhyareyouhere/arm64emu) in

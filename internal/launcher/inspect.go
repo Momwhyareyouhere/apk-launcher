@@ -9,7 +9,8 @@
 //	<root>/<name>/app/<file>      the APK or bundle (hard-linked if possible)
 //	<root>/<name>/data/           the runner's folder: the app's files
 //	<root>/<name>/logs/           the output of the last two runs
-//	<root>/<name>/run.pid         while it runs
+//	<root>/<name>/run.lock        locked while it runs (see running.go)
+//	<root>/<name>/run.pid         its process
 package launcher
 
 import (
