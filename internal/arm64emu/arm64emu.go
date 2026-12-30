@@ -78,6 +78,19 @@ func Symbol(name string) uintptr {
 	return uintptr(C.a64_symbol(cs))
 }
 
+// LibrarySymbol returns an export of one library (loaded already, or loaded
+// now), not of those it depends on, or 0.
+func LibrarySymbol(r *Regs, path, name string) uintptr {
+	cp, cn := C.CString(path), C.CString(name)
+	defer C.free(unsafe.Pointer(cp))
+	defer C.free(unsafe.Pointer(cn))
+	lib := C.a64_open(cpu(r), cp)
+	if lib == nil {
+		return 0
+	}
+	return uintptr(C.a64_library_symbol(lib, cn))
+}
+
 // Call runs the ARM64 function fn with up to 8 integer arguments on r.
 func Call(r *Regs, fn uintptr, args []uint64) uint64 {
 	var a [8]C.uint64_t

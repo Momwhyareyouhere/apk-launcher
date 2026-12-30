@@ -42,6 +42,7 @@ type gui struct {
 	grid  *fyne.Container
 	empty fyne.CanvasObject
 	body  *fyne.Container
+	add   *widget.Button // off while the desktop's file window is open
 
 	mu       sync.Mutex
 	cards    map[string]*card
@@ -80,13 +81,13 @@ func runGUI(s *launcher.Store) error {
 }
 
 func (g *gui) build() {
-	add := widget.NewButtonWithIcon("Add app", theme.ContentAddIcon(), g.pickFile)
-	add.Importance = widget.HighImportance
+	g.add = widget.NewButtonWithIcon("Add app", theme.ContentAddIcon(), g.pickFile)
+	g.add.Importance = widget.HighImportance
 	reload := widget.NewButtonWithIcon("", theme.ViewRefreshIcon(), g.refresh)
 	arm := widget.NewButtonWithIcon("ARM64", theme.ComputerIcon(), func() { g.showArm64(false, nil) })
 	roblox := widget.NewButtonWithIcon("Get Roblox", theme.DownloadIcon(), g.showGetRoblox)
 	title := widget.NewLabelWithStyle("Your apps", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	bar := container.NewBorder(nil, nil, title, container.NewHBox(reload, arm, roblox, add))
+	bar := container.NewBorder(nil, nil, title, container.NewHBox(reload, arm, roblox, g.add))
 
 	g.grid = container.NewGridWrap(fyne.NewSize(230, 206))
 	hint := widget.NewLabel("No apps yet.\nAdd an APK or an .apkm/.apks/.xapk bundle with \"Add app\",\nor drop the file onto this window. \"Get Roblox\" downloads Roblox.")
@@ -366,7 +367,52 @@ func (g *gui) watch() {
 
 // ---- adding apps
 
+const lastFolderKey = "addFolder"
+
+// pickFile opens the desktop's file window, which reaches every folder also
+// from inside the Flatpak; without one, the launcher's own.
 func (g *gui) pickFile() {
+	folder := g.app.Preferences().String(lastFolderKey)
+	if home, err := os.UserHomeDir(); folder == "" && err == nil {
+		folder = filepath.Join(home, "Downloads")
+	}
+	g.add.Disable() // one window at a time
+	go func() {
+		paths, err := systemPickApps(folder)
+		fyne.Do(func() {
+			g.add.Enable()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "apk-launcher: no file window from the desktop:", err)
+				g.pickFileOwn()
+				return
+			}
+			if len(paths) > 0 {
+				if dir := filepath.Dir(realPath(paths[0])); !strings.HasPrefix(dir, "/run/user/") {
+					g.app.Preferences().SetString(lastFolderKey, dir) // the next time starts here
+				}
+			}
+			g.addPicked(paths)
+		})
+	}()
+}
+
+// addPicked adds the app files among paths: a file window can have a way
+// around its filter.
+func (g *gui) addPicked(paths []string) {
+	var apps []string
+	for _, p := range paths {
+		if isAppFile(p) {
+			apps = append(apps, p)
+		}
+	}
+	if len(apps) == 0 && len(paths) > 0 {
+		dialog.ShowInformation("Not an app", "Pick an .apk, .apkm, .apks or .xapk file.", g.win)
+		return
+	}
+	g.addFiles(apps)
+}
+
+func (g *gui) pickFileOwn() {
 	d := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
 		if err != nil {
 			dialog.ShowError(err, g.win)
@@ -583,7 +629,7 @@ func (g *gui) clearData(in *launcher.Instance) {
 
 func (g *gui) remove(in *launcher.Instance) {
 	dialog.ShowConfirm("Remove "+in.Name+"?",
-		"This deletes "+in.Name+" with all its data (saves, logins).\nThe APK in your Downloads folder stays.",
+		"This deletes "+in.Name+" with all its data (saves, logins).\nThe APK file you added stays where it is.",
 		func(ok bool) {
 			if !ok {
 				return

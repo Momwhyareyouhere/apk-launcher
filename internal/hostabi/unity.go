@@ -31,7 +31,7 @@ var hostPureLibc = []string{
 var hostZlib = []string{
 	"inflateInit2_", "inflateInit_", "inflate", "inflateEnd", "inflateReset",
 	"deflateInit2_", "deflateInit_", "deflate", "deflateEnd", "deflateReset", "deflateBound",
-	"crc32", "adler32", "uncompress", "compress", "compress2", "compressBound", "zlibVersion",
+	"crc32", "adler32", "uncompress", "compress", "compress2", "compressBound", "zlibVersion", "zError",
 }
 
 var hostLibcOnce sync.Once
@@ -40,25 +40,7 @@ var hostLibcOnce sync.Once
 // functions and zlib to the host's own libraries. Call it before loading.
 func UseHostLibc() {
 	hostLibcOnce.Do(func() {
-		// dlsym, not libcSymbol: for functions glibc has in several versions
-		// (IFUNCs: strcasestr, wmemset, fmaf ...) the symbol table has the
-		// address of the code that picks one, not of the function. The maths
-		// ones are in libm.
-		libc, libm := hostDlopen("libc.so.6", rtldNow), hostDlopen("libm.so.6", rtldNow)
-		for _, n := range hostPureLibc {
-			a := uintptr(0)
-			for _, lib := range []uintptr{libc, libm} {
-				if a == 0 && lib != 0 {
-					a = hostDlsym(lib, n)
-				}
-			}
-			if a == 0 {
-				a = libcSymbol(n)
-			}
-			if a != 0 {
-				RegisterRawSymbol(n, a)
-			}
-		}
+		registerHostLibc(hostPureLibc)
 		// strtold_l(s, end, locale): bionic's locale_t is not glibc's; the
 		// guest only ever uses the C locale, so plain strtold serves (it
 		// ignores the third argument).
@@ -73,6 +55,44 @@ func UseHostLibc() {
 		guestMallocFn = libcSymbol("malloc")
 		UseHostZlib()
 	})
+}
+
+// registerHostLibc binds these functions to glibc's.
+func registerHostLibc(names []string) {
+	// dlsym, not libcSymbol: for functions glibc has in several versions
+	// (IFUNCs: strcasestr, wmemset, fmaf ...) the symbol table has the
+	// address of the code that picks one, not of the function. The maths
+	// ones are in libm.
+	libc, libm := hostDlopen("libc.so.6", rtldNow), hostDlopen("libm.so.6", rtldNow)
+	for _, n := range names {
+		a := uintptr(0)
+		for _, lib := range []uintptr{libc, libm} {
+			if a == 0 && lib != 0 {
+				a = hostDlsym(lib, n)
+			}
+		}
+		if a == 0 {
+			a = libcSymbol(n)
+		}
+		if a != 0 {
+			RegisterRawSymbol(n, a)
+		}
+	}
+}
+
+// arm64PureLibc: what the emulator's own C library leaves out and glibc can
+// serve on ARM64 as well (no long double, no variable arguments).
+var arm64PureLibc = []string{
+	"nextafter", "strcasestr", "memalign", "strcoll", "strxfrm", "wcscoll", "wcsxfrm", "wmemcpy", "wmemset", "wmemmove",
+	"wcstol", "wcstoul", "wcstoll", "wcstoull", "wcstof", "wcstod", "fnmatch", "strtok_r", "div", "lldiv", "logb",
+	"srand48", "lrand48", "drand48", "inet_addr", "gethostbyaddr", "getpwuid", "getpwuid_r", "strsignal", "basename",
+}
+
+// UseHostLibcArm64 is UseHostLibc for the ARM64 mode.
+func UseHostLibcArm64() {
+	registerHostLibc(arm64PureLibc)
+	hostMallocFn = libcSymbol("malloc")
+	UseHostZlib()
 }
 
 var hostZlibOnce sync.Once

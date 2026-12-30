@@ -197,7 +197,9 @@ otherwise the same way; `kill -USR1 <pid>` prints where every emulated thread
 is.
 
 The game's files are unpacked into `~/unityrt-instance/<package>`. The mouse is
-your finger (drag to swipe), and Escape is the Back button. Unity games ask the
+your finger (drag to swipe), and Escape is the Back button. Games made for an upright screen get an upright
+window. In Subway Surfers the arrow keys (or WASD) swipe too, and Space is the
+double tap for the hoverboard. Unity games ask the
 Java side for a lot; when one stops early, the log names the Java class or
 method it was missing.
 
@@ -208,6 +210,7 @@ For finding out why a game waits, unityrt has test switches:
 |---|---|
 | `UNITYRT_SHOT=100,600` | saves those frames as pictures, in `UNITYRT_SHOT_DIR` |
 | `UNITYRT_TAP="900:640,360;1200:900,400>300,400"` | taps, or swipes, at those frames |
+| `UNITYRT_CONTROL=/path/file` | steers a running game: write lines such as `270,600` (tap), `270,600>270,350` (swipe), `shot /path/a.png` or `inspect Lobby` into that file |
 | `UNITYRT_NO_INPUT=1` | ignores the real mouse and keyboard |
 | `UNITYRT_PLAY_VIDEO="600:/path/clip.mp4"` | plays that video over the game from frame 600 |
 | `RBXRT_DEBUG_MEDIA=1` | prints what the video decoder does |
@@ -233,7 +236,10 @@ install with `flatpak install --user APK_Launcher.flatpak` (Flatpak fetches
 the GNOME runtime it runs on from Flathub when it is missing). It packs the
 same programs as the AppImage. Its sandbox may use the network, the screen,
 sound and the GPU, read `~/Downloads` and use `~/.local/share/apk-launcher`,
-so it shows the same apps as the AppImage. Its ARM64 Update downloads the
+so it shows the same apps as the AppImage. "Add app" opens the desktop's own
+file window, which reaches every folder and drive: only the files picked there
+become readable in the sandbox (dropping a file onto the window works for
+`~/Downloads` only). Its ARM64 Update downloads the
 newest arm64emu release like the AppImage's (`arm64 build` does not work in
 it: a Flatpak cannot build programs). `packaging/flatpak/publish.sh`
 adds a new build to the repository (signed, on GitHub Pages).

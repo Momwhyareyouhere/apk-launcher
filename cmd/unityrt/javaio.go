@@ -217,7 +217,11 @@ func seedJavaIO(apkPath string) error {
 		if !ok {
 			return 0 // Java would throw FileNotFoundException
 		}
-		return newStream(readEntry(f))
+		b := readEntry(f)
+		if name == "bin/Data/boot.config" {
+			b = append(b, bootConfigExtra(string(b))...)
+		}
+		return newStream(b)
 	})
 
 	// ---- java.io.InputStream
@@ -348,4 +352,22 @@ func seedJavaIO(apkPath string) error {
 		})
 	}
 	return nil
+}
+
+// bootConfigExtra adds to Unity's settings what fits the runner. Unity
+// starts about 20 worker threads, and in the emulator their looking for work
+// costs more than they help: one of each kind is enough, unless the game sets
+// a number itself. (Chosen while the emulator ran one thread at a time; more
+// has not been tried since.)
+func bootConfigExtra(config string) string {
+	if emulatorSymbol == nil {
+		return ""
+	}
+	extra := "\n"
+	for _, key := range []string{"job-worker-count", "background-job-worker-count", "gc-helper-count"} {
+		if !strings.Contains("\n"+config, "\n"+key+"=") {
+			extra += key + "=1\n"
+		}
+	}
+	return extra
 }

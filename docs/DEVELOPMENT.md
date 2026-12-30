@@ -257,12 +257,11 @@ Java values, boot sequence and NDK functions answer the ARM64 code.
   threads in arm64emu), `printf`-style functions, and pure functions such as
   `strlen`, `memcpy` and `clock_gettime`.
 
-Only one emulated thread runs ARM64 code at a time (arm64emu's global lock).
-A callback gives the lock away while Go code runs and queues for it again,
-which is what lets threads block in Go, but it costs a thread switch. That is
-why pure functions stay in the emulator: as callbacks, the engine's ~100,000
-`strlen`/`memcmp`/`clock_gettime` calls a second each cost a round of thread
-switches. For the same reason `ALooper_pollOnce(0)` waits up to 1 ms after 64
+The emulated threads run in parallel, on all processor cores (until 0.1.15 a
+global lock let only one run at a time). A callback into Go still costs far
+more than a function inside the emulator, and the engine makes ~100,000
+`strlen`/`memcmp`/`clock_gettime` calls a second: that is why pure functions
+stay in the emulator. `ALooper_pollOnce(0)` waits up to 1 ms after 64
 empty polls in a row instead of spinning.
 
 errno: while a goroutine serves a callback, `errnoPtr()` returns the calling

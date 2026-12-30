@@ -207,6 +207,9 @@ func pumpInput(inject func(event uintptr)) {
 			inject(obj)
 		case hostabi.InputKey:
 			code := e.KeyCode
+			if keySwipes && queueKeySwipe(code, e.Down) {
+				continue
+			}
 			if e.ScanCode == 1 || code == keycodeEsc { // Escape: Back, as on a phone
 				code = keycodeBack
 			}

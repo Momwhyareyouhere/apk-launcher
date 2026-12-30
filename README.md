@@ -60,17 +60,17 @@ it and closes by itself. You stay signed in the next time.
 
 ## Play other apps
 
-Click **Add app**, or drop the file onto the window. It takes `.apk`, `.apkm`,
-`.apks` and `.xapk` files. Then press **Play**.
+Click **Add app** and pick an `.apk`, `.apkm`, `.apks` or `.xapk` file from any
+folder. Then press **Play**.
 
 Not every app works:
 
 | App | Does it work? |
 |---|---|
 | Roblox | Yes: sign-in, games and sound |
-| Unity games | Some do. Vector is playable |
+| Unity games | Some do. Vector and Subway Surfers are playable |
 | Simple Java apps | Some do |
-| Apps made only for phones (ARM64) | They may start, but too slowly for games |
+| Apps made only for phones (ARM64) | Some do: Subway Surfers runs well. Roblox's phone version is too slow to play |
 
 Videos in Unity games need FFmpeg. Most Linux systems have it, and the Flatpak
 brings its own.

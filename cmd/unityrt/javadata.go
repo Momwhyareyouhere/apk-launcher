@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,7 +64,31 @@ func seedJava(dir, libDir, apk, pkg string) {
 	for _, c := range []string{"java/lang/ClassLoader", "dalvik/system/BaseDexClassLoader", "dalvik/system/PathClassLoader"} {
 		hostabi.SetFakeMethodCallFunc(c, "findLibrary", findLib)
 	}
-	hostabi.SetFakeMethodCallFunc("java/lang/System", "loadLibrary", func(uintptr, string, [3]uintptr) uintptr { return 0 })
+	// Unity's engine is started by the runner; plugins (Firebase ...) come
+	// through here and get their JavaVM in JNI_OnLoad.
+	hostabi.NoteJavaLibrary(filepath.Join(libDir, "libunity.so"))
+	hostabi.NoteJavaLibrary(filepath.Join(libDir, "libil2cpp.so"))
+	hostabi.NoteJavaLibrary(filepath.Join(libDir, "libmain.so"))
+	load := func(path string) uintptr {
+		if err := hostabi.LoadJavaLibrary(path); err != nil {
+			fmt.Fprintf(os.Stderr, "unityrt: System.load(%s): %v\n", path, err)
+		} else {
+			fmt.Fprintf(os.Stderr, "unityrt: System.load(%s)\n", filepath.Base(path))
+		}
+		return 0
+	}
+	hostabi.SetFakeMethodCallFunc("java/lang/System", "loadLibrary", func(_ uintptr, _ string, a [3]uintptr) uintptr {
+		name, _ := hostabi.JavaStringValue(a[0])
+		return load(filepath.Join(libDir, "lib"+name+".so"))
+	})
+	hostabi.SetFakeMethodCallFunc("java/lang/System", "load", func(_ uintptr, _ string, a [3]uintptr) uintptr {
+		path, _ := hostabi.JavaStringValue(a[0])
+		return load(path)
+	})
+	// Google Play services: 1 is SERVICE_MISSING, as on a phone without them
+	hostabi.SetFakeMethodResult("com/google/android/gms/common/GoogleApiAvailability", "getInstance",
+		hostabi.NewFakeObject("com/google/android/gms/common/GoogleApiAvailability"))
+	hostabi.SetFakeMethodResult("com/google/android/gms/common/GoogleApiAvailability", "isGooglePlayServicesAvailable", 1)
 
 	info := hostabi.NewFakeObject("android/content/pm/ApplicationInfo")
 	hostabi.SetFakeField("android/content/pm/ApplicationInfo", "nativeLibraryDir", str(libDir))

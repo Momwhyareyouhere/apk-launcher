@@ -194,6 +194,13 @@ func Arm64Load(path string) error { return arm64emu.Load(arm64CPU(), path) }
 // Arm64Symbol returns the address of an export of a loaded ARM64 library.
 func Arm64Symbol(name string) uintptr { return arm64emu.Symbol(name) }
 
+// Arm64LibrarySymbol returns an export of that library itself.
+func Arm64LibrarySymbol(path, name string) uintptr {
+	return arm64emu.LibrarySymbol(arm64CPU(), path, name)
+}
+
+func init() { librarySymbolArm64 = Arm64LibrarySymbol }
+
 // Arm64Instructions returns how many ARM64 instructions ran so far.
 func Arm64Instructions() uint64 { return arm64emu.Instructions() }
 

@@ -33,7 +33,7 @@ func bootArm64(libDir string, play bool, seconds int) error {
 		w, h := hostabi.WindowSize()
 		fmt.Printf("window: %s, %dx%d\n", hostabi.DisplayPlatform(), w, h)
 	}
-	hostabi.UseHostZlib()
+	hostabi.UseHostLibcArm64()
 	hostabi.Arm64Init()
 	go arm64Speed()
 	// kill -USR1 <pid>: where every emulated thread is (for finding hangs)
@@ -55,6 +55,10 @@ func bootArm64(libDir string, play bool, seconds int) error {
 	}
 	exports := hostabi.Arm64Exports()
 	fmt.Printf("arm64: loaded, constructors ran, %d exports\n", len(exports))
+	// Unity up to 2022 depends on libmain.so, which has a JNI_OnLoad of its own
+	if fn := hostabi.Arm64LibrarySymbol(path, "JNI_OnLoad"); fn != 0 {
+		exports["JNI_OnLoad"] = fn
+	}
 	return startUnity(exports, play, seconds)
 }
 

@@ -71,8 +71,8 @@ type aLooper struct {
 // spinning with nothing to do: its next polls wait up to idlePollMillis
 // instead of 0.
 // An event still ends the wait at once, so nothing gets slower; the spinning
-// stops. (In the ARM64 mode each poll also handed the emulator's global lock
-// around: 70,000 times a second, which cost more than half of the time.)
+// stops. (In the ARM64 mode each poll also handed around the global lock the
+// emulator had then: 70,000 times a second, which cost more than half of the time.)
 const idlePollLimit = 64
 
 // idlePollMillis was 1 at first: still 940 wake-ups a second. Roblox's app

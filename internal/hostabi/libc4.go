@@ -216,11 +216,14 @@ func goCloselog() {}
 
 // --- vasprintf ------------------------------------------------------------
 
-var guestMallocFn uintptr
+var guestMallocFn, hostMallocFn uintptr
 
 // guestMalloc allocates from the engine's own allocator, so the guest may
 // free() the result.
 func guestMalloc(n uintptr) uintptr {
+	if hostMallocFn != 0 { // the ARM64 mode: the emulator's malloc is the PC's
+		return callHostC(hostMallocFn, &[9]uintptr{n})
+	}
 	if guestMallocFn == 0 && dlHooks.Sym != nil {
 		guestMallocFn = dlHooks.Sym(0, "malloc")
 	}

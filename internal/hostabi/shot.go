@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -45,6 +46,21 @@ func SeedShots(program string) {
 		if want[frame] {
 			if err := saveShot(filepath.Join(dir, fmt.Sprintf("shot-%d.png", frame))); err != nil {
 				fmt.Fprintf(os.Stderr, "%s: screenshot %d: %v\n", program, frame, err)
+			}
+		}
+	})
+}
+
+var shotNext atomic.Pointer[string]
+
+// ShotNext saves the next frame that is shown as this PNG file (unless
+// SeedShots set up frame numbers).
+func ShotNext(path string) {
+	shotNext.Store(&path)
+	SetSwapHook(func(int64) {
+		if p := shotNext.Swap(nil); p != nil {
+			if err := saveShot(*p); err != nil {
+				fmt.Fprintf(os.Stderr, "screenshot %s: %v\n", *p, err)
 			}
 		}
 	})

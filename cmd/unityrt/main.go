@@ -117,6 +117,8 @@ func run(args []string) error {
 		dir, _ = filepath.Abs(dir)
 		libDir, _ = filepath.Abs(libDir)
 		hostabi.SetWindowName(apkPackage(apkPath), "unityrt")
+		chooseWindow(apkPath)
+		keySwipes = apkPackage(apkPath) == "com.kiloo.subwaysurf"
 		seedJava(dir, libDir, apkPath, apkPackage(apkPath))
 		if err := seedJavaIO(apkPath); err != nil {
 			return err
@@ -131,6 +133,7 @@ func run(args []string) error {
 		}
 		seedReflection(device)
 		seedNekki(device)
+		seedSybo(dir)
 		seedGoogle()
 		seedPackageManager(apkPath)
 		seedLocale()
@@ -483,6 +486,7 @@ func playUnity(seconds int) error {
 	frames := 0
 	for seconds == 0 || time.Since(start) < time.Duration(seconds)*time.Second {
 		pumpInput(injectEvent)
+		taps = append(taps, controlTaps(frames)...)
 		scriptedInput(taps, frames, injectEvent)
 		inspect.run(frames)
 		video.run(frames)

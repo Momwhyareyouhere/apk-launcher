@@ -2,7 +2,7 @@
 
 What works, what came when, and what is still open. The technical notes on how
 each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
-30 December 2026, version 0.1.15.
+30 December 2026, version 0.1.16.
 
 ## Where it stands
 
@@ -24,12 +24,14 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 - [x] Window, several apps and accounts side by side, clone, log
 - [x] AppImage, and a Flatpak with updates
 - [x] Recognises running games after it was closed and opened again
+- [x] "Add app" opens the desktop's file window: every folder, only app files
 - [x] Picture setting for Roblox: Default or Balanced
 
 **Unity games**
 
 - [x] Graphics, touch, sound and saved settings; Vector is playable
-- [~] Games with only ARM libraries: LAC shows its first screen
+- [x] Subway Surfers is playable, in the ARM64 emulator
+- [~] Other games with only ARM libraries: LAC shows its first screen
 - [x] Videos, with sound (tested in a Unity 6 engine; not yet with a game's own)
 
 **Java apps** ([dexvm](https://github.com/Momwhyareyouhere/dexvm))
@@ -44,6 +46,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 
 | Version | Date (2026) | What it brought |
 |---|---|---|
+| 0.1.16 | 30 Dec | Subway Surfers playable; a much faster ARM64 emulator; add apps from any folder |
 | 0.1.14 | 30 Dec | Fullscreen; Roblox starts 1.7 s faster on small Intel processors |
 | 0.1.15 | 30 Dec | Videos in Unity games, with sound |
 | 0.1.13 | 29 Dec | The launcher recognises running games; Android apps scroll |
@@ -409,6 +412,23 @@ is covered by `TestPlayWebM` only). LAC has no videos of its own:
 `UNITYRT_PLAY_VIDEO=600:/path/clip.mp4` plays one in any il2cpp game that still
 has the video module. An x86_64 game was not at hand; its entry points are
 covered by `TestPlayAsGame`. Decoding is done by the processor.
+
+## Subway Surfers
+
+Its Android app has ARM libraries only, so it runs in arm64emu. What it took:
+
+- **ARM64 threads in parallel.** The emulator's global lock is gone: loading
+  went from 130-190 to about 730 million instructions a second.
+- **Answers it waited for** (`gamejava.go`): the folder for its saves, the
+  network state, Google's consent form and the services of Google Play, which
+  answer as on a phone without them.
+- **Text given to C#.** Java strings had no class, so Unity dropped every
+  callback with a text in it.
+- **Instructions**: `fmaxp`, `fminp`, `fmaxnmp`, `fminnmp` on vectors.
+- **An upright window**, and the arrow keys as swipes (`keyswipe.go`).
+
+Parts that need Google Play or Firebase (cloud saves, purchases) get no
+service here; they were not tested.
 
 ## Known open issues
 

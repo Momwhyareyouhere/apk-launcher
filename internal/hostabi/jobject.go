@@ -264,11 +264,20 @@ func jniClassName(h uintptr) string {
 // handles the runtime did not mint.
 func jniObjectClass(obj uintptr) string {
 	jniObjMu.Lock()
-	defer jniObjMu.Unlock()
-	if c, ok := jniObjClasses[obj]; ok {
-		return c
+	c, ok := jniObjClasses[obj]
+	if !ok {
+		c, ok = jniClassNames[obj]
 	}
-	return jniClassNames[obj]
+	jniObjMu.Unlock()
+	if !ok {
+		// Unity asks the arguments of a callback for their class
+		jniMu.Lock()
+		if _, isString := jniStrings[obj]; isString {
+			c = "java/lang/String"
+		}
+		jniMu.Unlock()
+	}
+	return c
 }
 
 // jniReport notes a member read the driver has not answered yet, once per

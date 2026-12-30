@@ -143,13 +143,19 @@ func (in *inspector) run(frame int) {
 			}
 		}
 	}
-	for _, c := range classes {
-		in.describe(c)
+	heap := os.Getenv("UNITYRT_INSPECT_HEAP") != ""
+	if !heap {
+		for _, c := range classes {
+			in.describe(c)
+		}
 	}
 	in.literals(os.Getenv("UNITYRT_INSPECT_TEXT"))
 	if in.depth < 0 { // only the declarations, for mapping a whole game
 		in.print("done, %d lines", in.lines)
 		return
+	}
+	if heap {
+		in.heap(classes)
 	}
 	for _, c := range classes {
 		if in.call("class_is_interface", c)&0xff != 0 || in.call("class_is_generic", c)&0xff != 0 || !in.isUnityObject(c) || find == 0 {
@@ -173,6 +179,48 @@ func (in *inspector) run(frame int) {
 		}
 	}
 	in.print("done, %d lines", in.lines)
+}
+
+// heap finds objects of these classes that are no Unity components
+// (UNITYRT_INSPECT_HEAP=1), by their first word, the class, in the process's
+// writable memory: also ones no longer used. Waiting async methods are here,
+// as <Method>d__N with the number of the await in <>1__state.
+func (in *inspector) heap(classes []uintptr) {
+	want := map[uintptr]bool{}
+	for _, c := range classes {
+		if !in.isUnityObject(c) {
+			want[c] = true
+		}
+	}
+	maps, _ := os.ReadFile("/proc/self/maps")
+	mem, err := os.Open("/proc/self/mem")
+	if err != nil {
+		return
+	}
+	defer mem.Close()
+	var found []uintptr
+	buf := make([]byte, 1<<20)
+	for _, line := range strings.Split(string(maps), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 5 || !strings.HasPrefix(f[1], "rw-p") { // 5 fields: no file
+			continue
+		}
+		lo, hi, _ := strings.Cut(f[0], "-")
+		a, _ := strconv.ParseUint(lo, 16, 64)
+		end, _ := strconv.ParseUint(hi, 16, 64)
+		for ; a < end; a += uint64(len(buf)) {
+			n, _ := mem.ReadAt(buf[:min(uint64(len(buf)), end-a)], int64(a))
+			for i := 0; i+16 <= n; i += 16 {
+				if want[*(*uintptr)(unsafe.Pointer(&buf[i]))] && *(*uintptr)(unsafe.Pointer(&buf[i+8])) == 0 {
+					found = append(found, uintptr(a)+uintptr(i))
+				}
+			}
+		}
+	}
+	in.print("HEAP: %d objects", len(found))
+	for _, o := range found {
+		in.object(o, in.depth, "  ")
+	}
 }
 
 // literals prints the text constants at these offsets from il2cpp_init
