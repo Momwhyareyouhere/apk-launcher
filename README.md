@@ -76,8 +76,7 @@ Not working yet: voice chat and camera in Roblox, and videos in Unity games.
 
 ## Something went wrong?
 
-- **Roblox stops responding after you leave a game:** press **Stop**, then
-  **Play**.
+- **Roblox stops responding:** press **Stop**, then **Play**.
 - **Black screen after your password** (AppImage): install WebKitGTK 4.1, see
   [AppImage](#appimage), or use Quick Sign-in.
 - **An app doesn't start:** choose **Show log** in its menu to see why.

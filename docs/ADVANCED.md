@@ -148,8 +148,7 @@ RBXRT_BOOT_WATCHDOG=240 RBXRT_LAUNCH_HOLD_SECS=400 \
   ./rbxrt-arm64 arm64 ~/rbxrt-instance [--apk ~/Downloads/roblox.apk]
 ```
 
-It boots and draws frames, but it is far too slow to play (well under one
-frame per second), and the window appears only after a minute or two. `--apk`
+It shows Roblox's pages, but it is far too slow to play. `--apk`
 works as in `run`, except that it needs the arm64-v8a engine, so ARM-only APKs
 are fine here.
 

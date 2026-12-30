@@ -1,9 +1,69 @@
-# Roblox runtime milestones
+# Milestones
+
+What works, what came when, and what is still open. The technical notes on how
+each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
+30 December 2026, version 0.1.14.
+
+## Where it stands
+
+**Roblox**
+
+- [x] Starts, draws and plays sound
+- [x] Mouse, keyboard and typing, in your own keyboard layout
+- [x] Sign-in with a password, a 2-step code or Quick Sign-in; stays signed in
+- [x] Joining games, moving to another place inside a game, leaving and joining
+  again
+- [x] Fullscreen and resizing (Wayland)
+- [x] Download from the launcher, checked against Roblox's signature
+- [~] Speed in games on small laptops: heat and the graphics chip are the limit
+- [~] The phone (ARM64) version: shows its pages, too slow to play
+- [ ] Voice chat, microphone and camera
+
+**Launcher**
+
+- [x] Window, several apps and accounts side by side, clone, log
+- [x] AppImage, and a Flatpak with updates
+- [x] Recognises running games after it was closed and opened again
+- [x] Picture setting for Roblox: Default or Balanced
+
+**Unity games**
+
+- [x] Graphics, touch, sound and saved settings; Vector is playable
+- [~] Games with only ARM libraries: LAC shows its first screen
+- [ ] Videos
+
+**Java apps** ([dexvm](https://github.com/Momwhyareyouhere/dexvm))
+
+- [x] Simple apps and TV apps, with sound and saved settings
+- [x] Scrolling, lists and grids
+- [ ] Menus, background threads, network, app bundles
+
+`[x]` works · `[~]` partly · `[ ]` not yet
+
+## Releases
+
+| Version | Date (2026) | What it brought |
+|---|---|---|
+| 0.1.14 | 30 Dec | Fullscreen; Roblox starts 1.7 s faster on small Intel processors |
+| 0.1.13 | 29 Dec | The launcher recognises running games; Android apps scroll |
+| 0.1.12 | 29 Dec | Less wasted processor work in Roblox |
+| 0.1.11 | 29 Dec | Picture setting: Default or Balanced |
+| 0.1.10 | 29 Dec | Memory no longer grows while playing Roblox |
+| 0.1.9 | 29 Dec | Joining Roblox games; smoother, with Vulkan |
+| 0.1.8 | 29 Dec | Password sign-in; text shows while you type |
+| 0.1.7 | 29 Dec | Choice between the PC and the phone version of Roblox |
+| 0.1.6 | 29 Dec | "Get Roblox" button; Java apps run much better |
+| 0.1.5 | 18 Dec | Unity games with only ARM libraries start |
+| 0.1.4 | 16 Dec | Roblox as a split download (2.750 and newer) |
+| 0.1.3 | 12 Dec | Vector playable; Unity games keep their settings |
+| 0.1.2 | 10 Dec | The ARM64 emulator updates by download |
+| 0.1.1 | 10 Dec | Flatpak; runs on older Linux systems |
+| 0.1.0 | 10 Dec | First release |
+
+## How Roblox was brought up
 
 Goal: real Roblox engine (`libroblox.so`, x86_64) boots in the native runtime,
 initializes Mesa/zink graphics, loads a place, and renders frames to a real window.
-
-Legend: `[x]` done · `[~]` in progress · `[ ]` not reached
 
 Engine build: **Roblox 2.748.0.1527** (x86_64, from the universal APK; signature
 verified with `rbxrt verify`). Milestones 1-7 were first reached on 2.734.0.917;
@@ -81,7 +141,7 @@ is **zink on Vulkan** (`GL Renderer: zink Vulkan 1.4 (Intel UHD Graphics (JSL))`
 the `glsles3` pack compile, the SurfaceController's render job runs, and
 frames are presented through zink's Vulkan swapchain: about 515
 `eglSwapBuffers` per 15 s hold (~33 fps), 5/5 clean runs. The engine's own
-Vulkan mode is not used (it declines: "Android version is too old").
+Vulkan mode was not used then; since 0.1.9 it is, on Wayland (see [Speed](#speed)).
 
 What it took:
 
@@ -199,8 +259,7 @@ RetroStudio at 60 fps, with a join in 2.4 s. The start page for 38 s takes
 - **Input** wakes the main loop at once (`WaitInput`).
 - **Assets** are mapped and released again (`asset.go`). They were read into the
   Go heap, which is never collected (`gcinhibit.go`): 1.7 GB after a few minutes
-  in a game, so a PC with 4 GB swapped and stuttered. In a game the heap still
-  grows by about 0.3 MB a second.
+  in a game, so a PC with 4 GB swapped and stuttered.
 - **No garbage from busy calls.** The Go heap grew by 0.3 to 0.5 MB a second in
   a game because the collector is off and text formatting, `recvfrom`, the main
   loop's marker, the thermal sensors and asset names allocated on every call.
@@ -221,6 +280,22 @@ RetroStudio at 60 fps, with a join in 2.4 s. The start page for 38 s takes
   loop slept through Go's timers (`kernelSleep`), and an idle looper polled every
   millisecond (`alooper.go`, now 5). It is 14 million now, and the whole process
   uses 47 % less there. Not measured in a game yet.
+- **Faster start.** Before every start the signature of Roblox's 240 MB APK is
+  checked. Go's SHA-256 uses the processor's SHA instructions only together with
+  AVX, which small Intel processors lack; `internal/sha2` uses them without:
+  0.3 s instead of 1.9 s.
+
+What is left are stops of 1 to 4 seconds while a game is joined. In a profile of
+two of them, 92 to 94 % of the work was Roblox's own code building the world.
+
+## Fullscreen and resizing
+
+The window ignored the sizes the desktop suggested. Now (`winsize.go`) the
+compositor stretches the picture to a new size at once (`wp_viewporter`), and
+200 ms after the last change the engine is told, as when a phone is turned:
+`onSurfaceChangedNative` with the new size, and `VK_SUBOPTIMAL_KHR` from
+`vkQueuePresentKHR` until it has made a swapchain of that size. With OpenGL ES
+the picture stays stretched. Tested on the start and sign-in pages.
 
 ## Game audio
 
@@ -295,8 +370,8 @@ Only five `long double` math helpers are still bound to traps.
 The APK's arm64-v8a engine now runs in arm64emu, an ARM64 emulator written for
 rbxrt (`./build-arm64.sh`, then `rbxrt-arm64 arm64 <instance>`). The whole boot
 runs (constructors, `JNI_OnLoad`, `initializeNativeCode`, the lifecycle,
-`StartApp`, the Lua app), EGL comes up and frames are presented: a 240-second
-run drew 75 frames without a crash.
+`StartApp`, the Lua app), and Roblox shows its pages (since 0.1.5; before, the
+window was blank).
 
 What it took on the rbxrt side:
 
@@ -313,8 +388,8 @@ What it took on the rbxrt side:
 - `--apk` for the ARM64 mode (ARM-only APKs accepted), `base.apk` verified
   before every ARM64 run, and the engine unpacked again when the APK changes
 
-Speed is the limit: about 30 million ARM64 instructions a second against
-roughly 60 times that natively, so under one frame per second.
+Speed is the limit: every ARM64 instruction has to be translated, so it is far
+slower than the PC version and too slow for games.
 
 ## Known open issues
 
@@ -327,7 +402,3 @@ roughly 60 times that natively, so under one frame per second.
 - The microphone is not supported (input streams are refused).
 - No hardware video decoding: `AMediaCodec` reports no codec, as a device
   without one does.
-
-Current focus: the ARM64 mode's speed.
-
-Last updated: 2026-12-08
