@@ -152,8 +152,7 @@ func arm64VaList(p uintptr) *vaList {
 
 var (
 	arm64Mu      sync.Mutex
-	arm64Funcs   []reflect.Value                // callback id -> Go host function
-	arm64Names   []string                       // callback id -> name, for messages
+	arm64Funcs   []*bridgeFn                    // callback id -> Go host function
 	arm64IDs     = map[string]int{}             // name -> callback id
 	arm64CPUs    = map[uintptr]*arm64emu.Regs{} // goroutine -> its ARM64 registers when it calls the guest
 	arm64Active  = map[uintptr]*arm64emu.Regs{} // goroutine -> registers of the guest call it is serving right now
@@ -180,6 +179,7 @@ func Arm64Init() {
 
 	guestCall = arm64GuestCall
 	vaListArgs = arm64VaListArgs
+	vaListArgs3 = arm64VaListArgs3
 	arm64emu.ResolveFunc = arm64Resolve
 	arm64emu.CallbackFunc = arm64Callback
 	arm64emu.Init()
@@ -229,17 +229,16 @@ func arm64CPU() *arm64emu.Regs {
 	return c
 }
 
-func arm64GuestCall(fn uintptr, ints []uintptr, floats []float32) uintptr {
+func arm64GuestCall(fn uintptr, ints [8]uintptr, floats []float32) uintptr {
 	cpu := arm64CPU()
-	args := make([]uint64, len(ints))
 	for i, v := range ints {
-		args[i] = uint64(v) // more than 8 would go on the stack; no caller needs it yet
+		cpu.X[i] = uint64(v)
 	}
 	for i, f := range floats {
 		cpu.VR[i] = [16]byte{}
 		*(*float32)(unsafe.Pointer(&cpu.VR[i][0])) = f
 	}
-	return uintptr(arm64emu.Call(cpu, fn, args))
+	return uintptr(arm64emu.Run(cpu, fn))
 }
 
 // arm64VaListArgs reads the first three arguments from an ARM64 va_list
@@ -249,10 +248,21 @@ func arm64GuestCall(fn uintptr, ints []uintptr, floats []float32) uintptr {
 // its 32 bits (a variadic float travels as a double), like in a jvalue.
 // The va_list itself is not advanced.
 func arm64VaListArgs(p uintptr, kinds []byte) []uintptr {
+	out := make([]uintptr, len(kinds))
+	arm64ReadVaList(p, kinds, out)
+	return out
+}
+
+// arm64VaListArgs3 is the same for three arguments, without allocating.
+func arm64VaListArgs3(p uintptr, kinds [3]byte) (out [3]uintptr) {
+	arm64ReadVaList(p, kinds[:], out[:])
+	return out
+}
+
+func arm64ReadVaList(p uintptr, kinds []byte, out []uintptr) {
 	stack, grTop, vrTop := ld64(p), ld64(p+8), ld64(p+16)
 	grOffs := *(*int32)(unsafe.Pointer(p + 24))
 	vrOffs := *(*int32)(unsafe.Pointer(p + 28))
-	out := make([]uintptr, len(kinds))
 	for i, k := range kinds {
 		if k == 0 {
 			break
@@ -278,7 +288,6 @@ func arm64VaListArgs(p uintptr, kinds []byte) []uintptr {
 			stack += 8
 		}
 	}
-	return out
 }
 
 func arm64Resolve(n string) (kind int, value uint64) {
@@ -309,9 +318,13 @@ func arm64Resolve(n string) (kind int, value uint64) {
 			}
 			return arm64emu.None, 0
 		}
+		b, ok := newBridgeFn(n, fn)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "rbxrt: arm64: %s has too many arguments for the bridge\n", n)
+			return arm64emu.None, 0
+		}
 		id := len(arm64Funcs)
-		arm64Funcs = append(arm64Funcs, reflect.ValueOf(fn))
-		arm64Names = append(arm64Names, n)
+		arm64Funcs = append(arm64Funcs, b)
 		arm64IDs[n] = id
 		return arm64emu.Callback, uint64(id)
 	}
@@ -408,81 +421,38 @@ func arm64Callback(cpu *arm64emu.Regs, id int64) {
 		return
 	}
 	arm64Mu.Lock()
-	fn, name := arm64Funcs[id], arm64Names[id]
+	fn := arm64Funcs[id]
 	arm64Mu.Unlock()
 	if arm64Verbose {
-		fmt.Fprintf(os.Stderr, "rbxrt: arm64: -> %s\n", name)
+		fmt.Fprintf(os.Stderr, "rbxrt: arm64: -> %s\n", fn.name)
 	}
 
-	t := fn.Type()
-	in := make([]reflect.Value, t.NumIn())
+	// ARM64's rules: whole numbers in x0-x7, floats in v0-v7, the rest on the stack
+	var ints [bridgeInts]uintptr
+	var floats [bridgeFloats]float64
 	nextX, nextV, stack := 0, 0, uintptr(cpu.SP)
-	nextInt := func() uint64 {
-		if nextX < 8 {
-			nextX++
-			return cpu.X[nextX-1]
-		}
-		v := *(*uint64)(unsafe.Pointer(stack))
-		stack += 8
-		return v
-	}
-	nextFloat := func() (lo uint64) {
-		if nextV < 8 {
+	for _, k := range fn.in {
+		if k == reflect.Float32 || k == reflect.Float64 {
+			// (at most 8 floats: newBridgeFn)
+			floats[nextV] = *(*float64)(unsafe.Pointer(&cpu.VR[nextV][0]))
 			nextV++
-			return *(*uint64)(unsafe.Pointer(&cpu.VR[nextV-1][0]))
+			continue
 		}
-		v := *(*uint64)(unsafe.Pointer(stack))
-		stack += 8
-		return v
-	}
-	for i := range in {
-		pt := t.In(i)
-		v := reflect.New(pt).Elem()
-		switch pt.Kind() {
-		case reflect.Float32:
-			v.SetFloat(float64(math.Float32frombits(uint32(nextFloat()))))
-		case reflect.Float64:
-			v.SetFloat(math.Float64frombits(nextFloat()))
-		case reflect.Int, reflect.Int64:
-			v.SetInt(int64(nextInt()))
-		case reflect.Int32:
-			v.SetInt(int64(int32(nextInt())))
-		case reflect.Int16:
-			v.SetInt(int64(int16(nextInt())))
-		case reflect.Int8:
-			v.SetInt(int64(int8(nextInt())))
-		case reflect.Bool:
-			v.SetBool(nextInt()&0xff != 0)
-		case reflect.UnsafePointer:
-			v.SetPointer(unsafe.Pointer(uintptr(nextInt())))
-		default: // unsigned kinds
-			v.SetUint(nextInt())
-		}
-		in[i] = v
-	}
-	out := fn.Call(in)
-	if len(out) == 0 {
-		return
-	}
-	r := out[0]
-	switch r.Kind() {
-	case reflect.Float32:
-		cpu.VR[0] = [16]byte{}
-		*(*float32)(unsafe.Pointer(&cpu.VR[0][0])) = float32(r.Float())
-	case reflect.Float64:
-		cpu.VR[0] = [16]byte{}
-		*(*float64)(unsafe.Pointer(&cpu.VR[0][0])) = r.Float()
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		cpu.X[0] = uint64(r.Int())
-	case reflect.Bool:
-		if r.Bool() {
-			cpu.X[0] = 1
+		if nextX < 8 {
+			ints[nextX] = uintptr(cpu.X[nextX])
 		} else {
-			cpu.X[0] = 0
+			ints[nextX] = uintptr(ld64(stack))
+			stack += 8
 		}
-	case reflect.UnsafePointer:
-		cpu.X[0] = uint64(uintptr(r.UnsafePointer()))
+		nextX++
+	}
+	r := fn.call(&ints, &floats)
+	switch fn.out {
+	case reflect.Invalid:
+	case reflect.Float32, reflect.Float64:
+		cpu.VR[0] = [16]byte{}
+		*(*uint64)(unsafe.Pointer(&cpu.VR[0][0])) = r
 	default:
-		cpu.X[0] = r.Uint()
+		cpu.X[0] = r
 	}
 }

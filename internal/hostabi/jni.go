@@ -663,6 +663,10 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 // jniCallArgs gives them (kinds from jniParamKinds).
 var vaListArgs func(p uintptr, kinds []byte) []uintptr
 
+// vaListArgs3 is the same for exactly three, by value: the common calls do not
+// allocate then (nothing allocated is ever freed, gcinhibit.go).
+var vaListArgs3 func(p uintptr, kinds [3]byte) [3]uintptr
+
 // jniCallArgs returns the first three arguments of a Call<Type>Method call in
 // any of its three forms: varargs (they are in the next registers), V (a
 // va_list) and A (a jvalue array). A float or double, as the method's
@@ -691,7 +695,10 @@ func jniCallArgs(form uintptr, sig string, a3, a4, a5 uintptr) [3]uintptr {
 		return [3]uintptr{}
 	}
 	var out [3]uintptr
-	copy(out[:], readVaList(a3, kinds[:]))
+	if vaListArgs3 != nil {
+		return vaListArgs3(a3, kinds)
+	}
+	readVaListInto(a3, kinds[:], out[:])
 	return out
 }
 
@@ -717,8 +724,13 @@ func readVaList(a3 uintptr, kinds []byte) []uintptr {
 	if vaListArgs != nil {
 		return vaListArgs(a3, kinds)
 	}
-	isFP := func(i int) bool { return kinds[i] == 'F' || kinds[i] == 'D' }
 	out := make([]uintptr, len(kinds))
+	readVaListInto(a3, kinds, out)
+	return out
+}
+
+func readVaListInto(a3 uintptr, kinds []byte, out []uintptr) {
+	isFP := func(i int) bool { return kinds[i] == 'F' || kinds[i] == 'D' }
 	gp, fp := uint32(ld64(a3)), uint32(ld64(a3)>>32)
 	overflow := ld64(a3 + 8)
 	regSave := ld64(a3 + 16)
@@ -742,20 +754,22 @@ func readVaList(a3 uintptr, kinds []byte) []uintptr {
 			overflow += 8
 		}
 	}
-	return out
 }
 
 // jniParamKinds gives the first letter of a method signature's first three
 // parameter types ('I', 'F', 'L', '[', ...; 0 where there is none).
 func jniParamKinds(sig string) (kinds [3]byte) {
-	copy(kinds[:], jniAllParamKinds(sig))
+	var buf [32]byte // enough for nearly all, so that nothing is allocated
+	copy(kinds[:], appendParamKinds(buf[:0], sig))
 	return kinds
 }
 
 // jniAllParamKinds is jniParamKinds for all of a signature's parameters.
-func jniAllParamKinds(sig string) (kinds []byte) {
+func jniAllParamKinds(sig string) []byte { return appendParamKinds(nil, sig) }
+
+func appendParamKinds(kinds []byte, sig string) []byte {
 	if sig == "" || sig[0] != '(' {
-		return nil
+		return kinds
 	}
 	for i := 1; i < len(sig) && sig[i] != ')'; i++ {
 		kinds = append(kinds, sig[i])
@@ -775,8 +789,8 @@ func jniFirstCallArg(form, p uintptr) uintptr {
 	if p == 0 {
 		return 0
 	}
-	if form == 1 && vaListArgs != nil {
-		return vaListArgs(p, []byte{'L'})[0]
+	if form == 1 && vaListArgs3 != nil {
+		return vaListArgs3(p, [3]byte{'L'})[0]
 	}
 	switch form {
 	case 1: // Call<Type>MethodV

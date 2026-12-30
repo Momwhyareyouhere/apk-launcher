@@ -31,9 +31,14 @@ func TestBusyCallsDoNotAllocate(t *testing.T) {
 			*args = vaList{fpOffset: 48, regSave: uintptr(unsafe.Pointer(&gp2[0]))}
 			runSscanf(in, scan, args)
 		},
-		"recvfrom": func() { goRecvfrom(^uintptr(0), outP, 1, 0, 0, 0) },
-		"thermal":  func() { goAThermalGetThermalHeadroom(0, 0) },
-		"input":    func() { pushInput(InputEvent{Time: 1}); PollInput() },
+		"JNI call arguments": func() {
+			reset()
+			jniCallArgs(1, "(Ljava/lang/String;JF)V", uintptr(unsafe.Pointer(args)), 0, 0)
+		},
+		"NewMethod": func() { NewMethod("java/lang/Runnable", "run", "()V") },
+		"recvfrom":  func() { goRecvfrom(^uintptr(0), outP, 1, 0, 0, 0) },
+		"thermal":   func() { goAThermalGetThermalHeadroom(0, 0) },
+		"input":     func() { pushInput(InputEvent{Time: 1}); PollInput() },
 	} {
 		for range 4 { // let the reused buffers grow
 			f()

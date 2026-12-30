@@ -26,6 +26,14 @@ func Box(class string, v uintptr) uintptr {
 	return obj
 }
 
+// SetBoxed gives a boxed object made by Box another value: for one that is
+// passed again and again and read at once.
+func SetBoxed(obj, v uintptr) {
+	jlang.Lock()
+	jlang.boxed[obj] = v
+	jlang.Unlock()
+}
+
 // BoxedValue is the primitive inside a boxed object made by Box or by the
 // engine (Integer.valueOf ...).
 func BoxedValue(obj uintptr) (uintptr, bool) {
@@ -46,18 +54,34 @@ type reflectedMethod struct {
 	class, name, sig string
 }
 
-var reflectedMethods = map[uintptr]reflectedMethod{} // guarded by jniObjMu
+var (
+	reflectedMethods = map[uintptr]reflectedMethod{} // guarded by jniObjMu
+	methodObjects    = map[reflectedMethod]uintptr{} // guarded by jniObjMu
+)
 
 // NewMethod makes the java.lang.reflect.Method for a method of class.
 // JNI's FromReflectedMethod turns it into the same method id GetMethodID
 // gives for (class, name, sig), so the engine recognises which method it is.
+//
+// Asked again, it gives the same object: the engine's callbacks come with one
+// up to 60 times a second.
 func NewMethod(class, name, sig string) uintptr {
-	obj := NewFakeObject("java/lang/reflect/Method")
+	key := reflectedMethod{class, name, sig}
 	jniObjMu.Lock()
-	reflectedMethods[obj] = reflectedMethod{class, name, sig}
+	obj, ok := methodObjects[key]
+	jniObjMu.Unlock()
+	if ok {
+		return obj
+	}
+	obj = NewFakeObject("java/lang/reflect/Method")
+	jniObjMu.Lock()
+	reflectedMethods[obj] = key
 	jniObjMu.Unlock()
 	SetObjectMethodResult(obj, "getName", NewJavaString(name))
 	SetObjectMethodResult(obj, "getDeclaringClass", jniFindClassHandle(class))
+	jniObjMu.Lock()
+	methodObjects[key] = obj // only now that it answers
+	jniObjMu.Unlock()
 	return obj
 }
 

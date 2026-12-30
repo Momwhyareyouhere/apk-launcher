@@ -23,7 +23,9 @@ func CallGuestWide(fn uintptr, ints []uintptr, floats ...float32) uintptr {
 		panic("hostabi: CallGuestWide: too many arguments")
 	}
 	if guestCall != nil {
-		return guestCall(fn, ints, floats)
+		var a [8]uintptr // (more would go on the stack; no caller needs it yet)
+		copy(a[:], ints)
+		return guestCall(fn, a, floats)
 	}
 	var args [guestWideArgs]uintptr
 	copy(args[:], ints)

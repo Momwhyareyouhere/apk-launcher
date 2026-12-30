@@ -214,6 +214,8 @@ For finding out why a game waits, unityrt has test switches:
 | `UNITYRT_NO_INPUT=1` | ignores the real mouse and keyboard |
 | `UNITYRT_PLAY_VIDEO="600:/path/clip.mp4"` | plays that video over the game from frame 600 |
 | `RBXRT_DEBUG_MEDIA=1` | prints what the video decoder does |
+| `UNITYRT_GC=0` | turns the game's own garbage collector off (`1`: on). It is on for ARM64 games and off for x86_64 ones |
+| `UNITYRT_DEBUG_HEAP=/path/file` | on `kill -USR2`, saves what unityrt itself has allocated, for `go tool pprof` |
 | `UNITYRT_INSPECT="1500:Lobby"` | prints the C# classes matching `Lobby` and their live objects at frame 1500 (more in `cmd/unityrt/inspect.go`) |
 
 ## Building the packages

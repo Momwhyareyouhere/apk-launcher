@@ -2,7 +2,7 @@
 
 What works, what came when, and what is still open. The technical notes on how
 each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
-30 December 2026, version 0.1.16.
+30 December 2026, version 0.1.17.
 
 ## Where it stands
 
@@ -46,6 +46,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 
 | Version | Date (2026) | What it brought |
 |---|---|---|
+| 0.1.17 | 30 Dec | Memory no longer grows while playing Subway Surfers |
 | 0.1.16 | 30 Dec | Subway Surfers playable; a much faster ARM64 emulator; add apps from any folder |
 | 0.1.14 | 30 Dec | Fullscreen; Roblox starts 1.7 s faster on small Intel processors |
 | 0.1.15 | 30 Dec | Videos in Unity games, with sound |
@@ -426,6 +427,12 @@ Its Android app has ARM libraries only, so it runs in arm64emu. What it took:
   callback with a text in it.
 - **Instructions**: `fmaxp`, `fminp`, `fmaxnmp`, `fminnmp` on vectors.
 - **An upright window**, and the arrow keys as swipes (`keyswipe.go`).
+- **Memory that stays level.** It grew by about 75 MB a minute in play, now by
+  about 2. Nearly all of it was unityrt's own: every call from the game into the
+  host allocated a little, which is never freed (`gcinhibit.go`). The calls are
+  now direct (`bridgecall.go`), and frame callbacks reuse their objects.
+- **The game's garbage collector works** in the ARM64 mode: arm64emu delivers
+  the signals it pauses all threads with.
 
 Parts that need Google Play or Firebase (cloud saves, purchases) get no
 service here; they were not tested.

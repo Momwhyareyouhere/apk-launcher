@@ -358,12 +358,14 @@ func callGuestDirect8(fn, a, b, c, d, e, f, a7, a8 uintptr) uintptr
 
 // guestCall, when set, replaces the native guest call: the ARM64 mode
 // (arm64emu.go, build tag arm64emu) runs the guest function in the emulator.
-var guestCall func(fn uintptr, ints []uintptr, floats []float32) uintptr
+// (The numbers travel in an array, by value: a slice given to a function
+// variable would be allocated on every call.)
+var guestCall func(fn uintptr, ints [8]uintptr, floats []float32) uintptr
 
 // invokeGuest is the single host->guest entry used by all public CallGuest*.
 func invokeGuest(fn, a, b, c uintptr) uintptr {
 	if guestCall != nil {
-		return guestCall(fn, []uintptr{a, b, c}, nil)
+		return guestCall(fn, [8]uintptr{a, b, c}, nil)
 	}
 	g := getg()
 	gs := getGuestStack(g)
@@ -417,7 +419,7 @@ func invokeGuest(fn, a, b, c uintptr) uintptr {
 // step.
 func invokeGuest8(fn, a, b, c, d, e, f, g, h uintptr) uintptr {
 	if guestCall != nil {
-		return guestCall(fn, []uintptr{a, b, c, d, e, f, g, h}, nil)
+		return guestCall(fn, [8]uintptr{a, b, c, d, e, f, g, h}, nil)
 	}
 	gp := getg()
 	gs := getGuestStack(gp)

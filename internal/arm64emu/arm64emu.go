@@ -91,17 +91,10 @@ func LibrarySymbol(r *Regs, path, name string) uintptr {
 	return uintptr(C.a64_library_symbol(lib, cn))
 }
 
-// Call runs the ARM64 function fn with up to 8 integer arguments on r.
-func Call(r *Regs, fn uintptr, args []uint64) uint64 {
-	var a [8]C.uint64_t
-	n := len(args)
-	if n > 8 {
-		n = 8
-	}
-	for i := 0; i < n; i++ {
-		a[i] = C.uint64_t(args[i])
-	}
-	return uint64(C.a64_call(cpu(r), C.uint64_t(fn), &a[0], C.int(n)))
+// Run runs the ARM64 function fn on r until it returns. Its arguments are in
+// r's registers already. (Passing an array to C instead would allocate it.)
+func Run(r *Regs, fn uintptr) uint64 {
+	return uint64(C.a64_call(cpu(r), C.uint64_t(fn), nil, 0))
 }
 
 var exportsSeen map[string]uintptr

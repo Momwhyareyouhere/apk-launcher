@@ -102,6 +102,12 @@ func looperOf(obj uintptr) *looper {
 // Java proxy's InvocationHandler does: JNIBridge.invoke(ptr, iface, method,
 // args). It reports whether obj was a proxy.
 func invokeProxy(obj uintptr, iface, name, sig string, args []uintptr) (uintptr, bool) {
+	return invokeProxyArray(obj, iface, name, sig, args, 0)
+}
+
+// invokeProxyArray is invokeProxy with args in an Object[] that exists already
+// (0: a new one).
+func invokeProxyArray(obj uintptr, iface, name, sig string, args []uintptr, arr uintptr) (uintptr, bool) {
 	world.Lock()
 	p, ok := world.proxies[obj]
 	world.Unlock()
@@ -140,7 +146,9 @@ func invokeProxy(obj uintptr, iface, name, sig string, args []uintptr) (uintptr,
 	bridge := hostabi.FindClassHandle("bitter/jnibridge/JNIBridge")
 	cls := hostabi.FindClassHandle(iface)
 	method := hostabi.NewMethod(iface, name, sig)
-	arr := hostabi.NewObjectArray(args)
+	if arr == 0 {
+		arr = hostabi.NewObjectArray(args)
+	}
 	worldLog("invoke %s.%s on proxy %#x", iface, name, p.ptr)
 	r := hostabi.CallGuestInt8(invoke, env, bridge, p.ptr, cls, method, arr, 0, 0)
 	return uintptr(r), true
@@ -159,6 +167,14 @@ func runRunnable(r uintptr) {
 		fmt.Fprintf(os.Stderr, "unityrt: looper: cannot run a %s (Java code)\n", hostabi.ObjectClass(r))
 	}
 }
+
+// frameTime is what a frame callback gets: a java.lang.Long in an Object[].
+type frameTime struct {
+	args  []uintptr
+	array uintptr
+}
+
+var frameTimes = map[*looper]*frameTime{} // guarded by world
 
 func seedLoopers() {
 	world.loopers = map[uintptr]*looper{}
@@ -415,8 +431,23 @@ func seedLoopers() {
 			if cancelled {
 				return
 			}
-			nanos := hostabi.Box("java/lang/Long", uintptr(monotonicNanos()))
-			if _, ok := invokeProxy(cb, "android/view/Choreographer$FrameCallback", "doFrame", "(J)V", []uintptr{nanos}); !ok {
+			// Unity's native code reads the time at once, so each choreographer
+			// has one Long and one Object[] for all its frames. C# code might
+			// keep them: it gets new ones.
+			world.Lock()
+			t, csharp := frameTimes[l], world.proxies[cb].csharp
+			world.Unlock()
+			if t == nil || csharp {
+				t = &frameTime{args: []uintptr{hostabi.Box("java/lang/Long", 0)}}
+				t.array = hostabi.NewObjectArray(t.args)
+				if !csharp {
+					world.Lock()
+					frameTimes[l] = t
+					world.Unlock()
+				}
+			}
+			hostabi.SetBoxed(t.args[0], uintptr(monotonicNanos()))
+			if _, ok := invokeProxyArray(cb, "android/view/Choreographer$FrameCallback", "doFrame", "(J)V", t.args, t.array); !ok {
 				fmt.Fprintf(os.Stderr, "unityrt: looper: cannot call doFrame on a %s\n", hostabi.ObjectClass(cb))
 			}
 		})

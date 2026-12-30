@@ -143,12 +143,15 @@ func run(args []string) error {
 		seedTLS()
 		seedServices()
 		seedPrefs(dir, apkPackage(apkPath))
-		// il2cpp's Boehm GC pauses every thread with a signal (30) before it
-		// collects, and waits for each to answer; this runtime cannot deliver
-		// signals to guest threads yet, so the first collection would hang the
-		// game. Until it can, the GC never collects: memory only grows, which
-		// is fine for a play session of some minutes.
-		if os.Getenv("GC_DONT_GC") == "" {
+		// il2cpp's garbage collector pauses every thread with a signal before
+		// it collects. In the ARM64 mode the emulator delivers those
+		// (threads.c). For x86_64 games it stays off: memory only grows, which
+		// is fine for a play session of some minutes. UNITYRT_GC=1 or 0 overrides.
+		gc := gameABI == "arm64-v8a"
+		if v := os.Getenv("UNITYRT_GC"); v != "" {
+			gc = v != "0"
+		}
+		if !gc && os.Getenv("GC_DONT_GC") == "" {
 			os.Setenv("GC_DONT_GC", "1")
 		}
 		// Unity keeps files relative to the working directory too: the
@@ -157,6 +160,7 @@ func run(args []string) error {
 			return err
 		}
 	}
+	heapProfile()
 	if gameABI == "arm64-v8a" {
 		return arm64Boot(libDir, mode == "run", seconds)
 	}
