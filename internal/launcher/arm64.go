@@ -49,6 +49,24 @@ func arm64UnityRunner(root string) string {
 	return filepath.Join(arm64Dir(root), "bin", "unityrt-arm64")
 }
 
+// arm64Program is the program to run for one of the emulator's: the downloaded
+// one, or the package's when there is none or the package is newer. (Until
+// 0.1.17 a download stayed in use forever, also after launcher updates.)
+func arm64Program(root, name string) string {
+	own := filepath.Join(arm64Dir(root), "bin", name)
+	if p := bundled(name); p != "" && (!isExecutable(own) || packageNewer(root)) {
+		return p
+	}
+	return own
+}
+
+// packageNewer says whether this package was built after the emulator was
+// downloaded. One that was built here from source has no INFO file and stays.
+func packageNewer(root string) bool {
+	st, err := os.Stat(filepath.Join(arm64Dir(root), "bin", "INFO"))
+	return err == nil && st.ModTime().Unix() < packageBuilt()
+}
+
 // Arm64Status says whether the emulator is set up, and which version.
 type Arm64Status struct {
 	Installed bool
@@ -58,7 +76,8 @@ type Arm64Status struct {
 }
 
 func (s *Store) Arm64Status() Arm64Status {
-	if c, d, subj, ok := downloadedArm64Info(s.Root); ok && isExecutable(arm64Runner(s.Root)) {
+	fromPackage := packageNewer(s.Root) && bundled("rbxrt-arm64") != ""
+	if c, d, subj, ok := downloadedArm64Info(s.Root); ok && !fromPackage && isExecutable(arm64Runner(s.Root)) {
 		return Arm64Status{Installed: true, Commit: c, Date: d, Subject: subj}
 	}
 	dir := filepath.Join(s.Arm64Dir(), "arm64emu")
@@ -72,7 +91,7 @@ func (s *Store) Arm64Status() Arm64Status {
 	} else {
 		st.Installed = false
 	}
-	if !st.Installed && bundled("rbxrt-arm64") != "" {
+	if fromPackage || !st.Installed && bundled("rbxrt-arm64") != "" {
 		from := "this AppImage"
 		if os.Getenv("FLATPAK_ID") != "" {
 			from = "this Flatpak"

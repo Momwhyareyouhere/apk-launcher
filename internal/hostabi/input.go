@@ -2,6 +2,7 @@ package hostabi
 
 import (
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -113,6 +114,13 @@ func repeatKeys() {
 	}
 }
 
+// windowFocused: the window has the keyboard.
+var windowFocused atomic.Bool
+
+// WindowFocused says whether the window is the one in front, which gets the
+// keyboard. Linux gives a controller's input to every program that reads it.
+func WindowFocused() bool { return windowFocused.Load() }
+
 func pushInput(e InputEvent) {
 	if e.Time == 0 {
 		e.Time = monotonicNow()
@@ -131,6 +139,7 @@ func pushInput(e InputEvent) {
 func PollInput() []InputEvent {
 	pumpWindow()
 	repeatKeys()
+	idleStep()
 	input.mu.Lock()
 	ev := input.events
 	input.events, input.spare = input.spare[:0], ev

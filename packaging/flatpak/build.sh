@@ -64,7 +64,7 @@ cat > "$F/share/metainfo/$ID.metainfo.xml" <<XML
 XML
 flatpak build-finish "$B" --command=apk-launcher \
 	--share=network --share=ipc \
-	--socket=x11 --socket=wayland --socket=pulseaudio --device=dri \
+	--socket=x11 --socket=wayland --socket=pulseaudio --device=dri --device=input \
 	--filesystem=xdg-download:ro --filesystem=~/.local/share/apk-launcher:create
 
 echo "== packing"

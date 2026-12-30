@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"apk-launcher/internal/gamepad"
 	"apk-launcher/internal/hostabi"
 )
 
@@ -37,13 +38,16 @@ const (
 type motion struct {
 	action       int
 	x, y         float32
-	time, downAt int64 // ms, uptime clock
+	time, downAt int64      // ms, uptime clock
+	pad          *padDevice // a controller's sticks (gamepad.go); nil: a finger
+	axes         [gamepad.NumAxes]float32
 }
 
 type keyEv struct {
 	action, code, meta, scan int
 	unicode                  rune
 	time                     int64
+	pad                      *padDevice
 }
 
 var events struct {
@@ -93,6 +97,9 @@ func seedInput() {
 		ans(n, func(m motion, _ string, _ [3]uintptr) uintptr { return f32(m.y) })
 	}
 	ans("getAxisValue", func(m motion, _ string, a [3]uintptr) uintptr {
+		if m.pad != nil {
+			return f32(padAxis(&m.axes, int(int32(a[0]))))
+		}
 		switch int32(a[0]) {
 		case 0: // AXIS_X
 			return f32(m.x)
@@ -114,19 +121,35 @@ func seedInput() {
 	ans("getEventTime", func(m motion, _ string, _ [3]uintptr) uintptr { return uintptr(m.time) })
 	ans("getEventTimeNano", func(m motion, _ string, _ [3]uintptr) uintptr { return uintptr(m.time * 1e6) })
 	ans("getDownTime", func(m motion, _ string, _ [3]uintptr) uintptr { return uintptr(m.downAt) })
-	ans("getSource", func(motion, string, [3]uintptr) uintptr { return sourceTouch })
-	ans("isFromSource", func(_ motion, _ string, a [3]uintptr) uintptr {
-		if uint32(a[0])&sourceTouch == uint32(a[0]) {
+	source := func(m motion) uint32 {
+		if m.pad != nil {
+			return sourceJoystick
+		}
+		return sourceTouch
+	}
+	ans("getSource", func(m motion, _ string, _ [3]uintptr) uintptr { return uintptr(source(m)) })
+	ans("isFromSource", func(m motion, _ string, a [3]uintptr) uintptr {
+		if source(m)&uint32(a[0]) == uint32(a[0]) {
 			return 1
 		}
 		return 0
 	})
 	ans("getToolType", func(motion, string, [3]uintptr) uintptr { return toolFinger })
-	ans("getDeviceId", func(motion, string, [3]uintptr) uintptr { return 1 })
+	ans("getDeviceId", func(m motion, _ string, _ [3]uintptr) uintptr {
+		if m.pad != nil {
+			return uintptr(m.pad.info.ID)
+		}
+		return 1
+	})
 	for _, n := range []string{"getMetaState", "getButtonState", "getHistorySize", "getFlags", "getEdgeFlags", "getHistoricalEventTime"} {
 		ans(n, func(motion, string, [3]uintptr) uintptr { return 0 })
 	}
-	ans("getDevice", func(motion, string, [3]uintptr) uintptr { return hostabi.NewFakeObject("android/view/InputDevice") })
+	ans("getDevice", func(m motion, _ string, _ [3]uintptr) uintptr {
+		if m.pad != nil {
+			return m.pad.obj
+		}
+		return inputDevice(1)
+	})
 	ans("recycle", func(motion, string, [3]uintptr) uintptr { return 0 })
 	// MotionEvent.obtain(other): a copy Unity keeps while the original is recycled
 	call(motionEventClass, "obtain", func(_ uintptr, sig string, a [3]uintptr) uintptr {
@@ -134,7 +157,12 @@ func seedInput() {
 			return 0
 		}
 		m := get(a[0])
-		obj := hostabi.NewFakeObject(motionEventClass)
+		var obj uintptr
+		if m.pad != nil {
+			obj = padMotionObject()
+		} else {
+			obj = hostabi.NewFakeObject(motionEventClass)
+		}
 		events.Lock()
 		events.motions[obj] = m
 		events.Unlock()
@@ -158,8 +186,24 @@ func seedInput() {
 	kans("getRepeatCount", func(keyEv) uintptr { return 0 })
 	kans("getEventTime", func(k keyEv) uintptr { return uintptr(k.time) })
 	kans("getDownTime", func(k keyEv) uintptr { return uintptr(k.time) })
-	kans("getSource", func(keyEv) uintptr { return sourceKbd })
-	kans("getDeviceId", func(keyEv) uintptr { return 2 })
+	kans("getSource", func(k keyEv) uintptr {
+		if k.pad != nil {
+			return sourcePadKeys
+		}
+		return sourceKbd
+	})
+	kans("getDeviceId", func(k keyEv) uintptr {
+		if k.pad != nil {
+			return uintptr(k.pad.info.ID)
+		}
+		return 2
+	})
+	kans("getDevice", func(k keyEv) uintptr {
+		if k.pad != nil {
+			return k.pad.obj
+		}
+		return inputDevice(2)
+	})
 	kans("getFlags", func(keyEv) uintptr { return 0 })
 	kans("isSystem", func(k keyEv) uintptr {
 		if k.code == keycodeBack {
@@ -173,6 +217,7 @@ func seedInput() {
 // pumpInput turns the window's events into Unity input events and hands each
 // to inject (nativeInjectEvent).
 func pumpInput(inject func(event uintptr)) {
+	pumpPads(inject)
 	for _, e := range hostabi.PollInput() {
 		if ignoreInput { // scripted taps only
 			continue
@@ -297,46 +342,18 @@ func scriptedInput(taps []scriptedTap, frame int, inject func(event uintptr)) {
 // ignores events from devices it does not know.
 func seedInputDevices() {
 	const cls = "android/view/InputDevice"
-	str := hostabi.NewJavaString
 	type dev struct {
 		id      int32
 		name    string
 		sources uintptr
 		kbd     uintptr // KEYBOARD_TYPE_NONE 0, ALPHABETIC 2
 	}
-	devs := map[int32]uintptr{}
 	for _, d := range []dev{{1, "unityrt touchscreen", sourceTouch, 0}, {2, "unityrt keyboard", sourceKbd, 2}} {
-		o := hostabi.NewFakeObject(cls)
-		hostabi.SetObjectMethodResult(o, "getId", uintptr(d.id))
-		hostabi.SetObjectMethodResult(o, "getName", str(d.name))
-		hostabi.SetObjectMethodResult(o, "getDescriptor", str(fmt.Sprintf("unityrt-%d", d.id)))
-		hostabi.SetObjectMethodResult(o, "getSources", d.sources)
+		o := newInputDevice(int(d.id), d.name, uint32(d.sources))
 		hostabi.SetObjectMethodResult(o, "getKeyboardType", d.kbd)
-		hostabi.SetObjectMethodResult(o, "isVirtual", 0)
-		hostabi.SetObjectMethodResult(o, "isExternal", 0)
-		hostabi.SetObjectMethodResult(o, "isEnabled", 1)
-		hostabi.SetObjectMethodResult(o, "getVendorId", 0)
-		hostabi.SetObjectMethodResult(o, "getProductId", 0)
-		hostabi.SetObjectMethodResult(o, "getControllerNumber", 0)
-		hostabi.SetObjectMethodResult(o, "getMotionRanges", hostabi.NewFakeObject("java/util/ArrayList"))
-		devs[d.id] = o
 	}
 	call := hostabi.SetFakeMethodCallFunc
-	call(cls, "getDeviceIds", func(uintptr, string, [3]uintptr) uintptr { return hostabi.NewIntArray([]int32{1, 2}) })
-	call(cls, "getDevice", func(_ uintptr, _ string, a [3]uintptr) uintptr { return devs[int32(a[0])] })
-	call(cls, "supportsSource", func(obj uintptr, _ string, a [3]uintptr) uintptr {
-		for id, o := range devs {
-			if o == obj {
-				s := map[int32]uint32{1: sourceTouch, 2: sourceKbd}[id]
-				if s&uint32(a[0]) == uint32(a[0]) {
-					return 1
-				}
-			}
-		}
-		return 0
-	})
-	call(cls, "getMotionRange", func(uintptr, string, [3]uintptr) uintptr { return 0 })
-	call(cls, "hasKeys", func(uintptr, string, [3]uintptr) uintptr { return 0 })
+	seedPads()
 	hostabi.SetFakeField(cls, "SOURCE_TOUCHSCREEN", sourceTouch)
 	hostabi.SetFakeField(cls, "SOURCE_KEYBOARD", sourceKbd)
 	hostabi.SetFakeField(cls, "SOURCE_MOUSE", 0x2002)

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 // Running as an AppImage: the programs come inside it, in a folder that the
@@ -90,6 +92,19 @@ func bundled(name string) string {
 		return p
 	}
 	return ""
+}
+
+// packageBuilt is when this package was built (seconds since 1970): the last
+// part of its VERSION. 0 for a source build.
+func packageBuilt() int64 {
+	dir := packagedDir()
+	if dir == "" {
+		return 0
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "VERSION"))
+	v := string(bytes.TrimSpace(b))
+	n, _ := strconv.ParseInt(v[strings.LastIndexByte(v, '-')+1:], 10, 64)
+	return n
 }
 
 // bundledArm64Version is the arm64emu commit an AppImage was built with.

@@ -199,7 +199,9 @@ is.
 The game's files are unpacked into `~/unityrt-instance/<package>`. The mouse is
 your finger (drag to swipe), and Escape is the Back button. Games made for an upright screen get an upright
 window. In Subway Surfers the arrow keys (or WASD) swipe too, and Space is the
-double tap for the hoverboard. Unity games ask the
+double tap for the hoverboard. Controllers (`internal/gamepad`) are read from
+`/dev/input`; the Flatpak has the permission `--device=input` for them, which
+also lets it read the other input devices your user may read. Unity games ask the
 Java side for a lot; when one stops early, the log names the Java class or
 method it was missing.
 
@@ -211,7 +213,9 @@ For finding out why a game waits, unityrt has test switches:
 | `UNITYRT_SHOT=100,600` | saves those frames as pictures, in `UNITYRT_SHOT_DIR` |
 | `UNITYRT_TAP="900:640,360;1200:900,400>300,400"` | taps, or swipes, at those frames |
 | `UNITYRT_CONTROL=/path/file` | steers a running game: write lines such as `270,600` (tap), `270,600>270,350` (swipe), `shot /path/a.png` or `inspect Lobby` into that file |
-| `UNITYRT_NO_INPUT=1` | ignores the real mouse and keyboard |
+| `UNITYRT_NO_INPUT=1` | ignores the real mouse, keyboard and controller |
+| `GAMEPAD_AWAKE=300` | how many seconds after the controller was last used the screen may turn off again (Roblox too) |
+| `GAMEPAD_BACKGROUND=1` | the controller also works while another window is in front (Roblox too) |
 | `UNITYRT_PLAY_VIDEO="600:/path/clip.mp4"` | plays that video over the game from frame 600 |
 | `RBXRT_DEBUG_MEDIA=1` | prints what the video decoder does |
 | `UNITYRT_GC=0` | turns the game's own garbage collector off (`1`: on). It is on for ARM64 games and off for x86_64 ones |

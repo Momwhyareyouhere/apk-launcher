@@ -2,7 +2,7 @@
 
 What works, what came when, and what is still open. The technical notes on how
 each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
-30 December 2026, version 0.1.17.
+30 December 2026, version 0.1.18.
 
 ## Where it stands
 
@@ -14,6 +14,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 - [x] Joining games, moving to another place inside a game, leaving and joining
   again
 - [x] Fullscreen and resizing (Wayland)
+- [~] Game controllers: tried in the menus with a PS4-style one, not in a game yet; no rumble
 - [x] Download from the launcher, checked against Roblox's signature
 - [~] Speed in games on small laptops: heat and the graphics chip are the limit
 - [~] The phone (ARM64) version: shows its pages, too slow to play
@@ -31,6 +32,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 
 - [x] Graphics, touch, sound and saved settings; Vector is playable
 - [x] Subway Surfers is playable, in the ARM64 emulator
+- [x] Game controllers; in Subway Surfers they swipe. No rumble
 - [~] Other games with only ARM libraries: LAC shows its first screen
 - [x] Videos, with sound (tested in a Unity 6 engine; not yet with a game's own)
 
@@ -46,6 +48,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 
 | Version | Date (2026) | What it brought |
 |---|---|---|
+| 0.1.18 | 30 Dec | Game controllers, and the laptop stays awake while one is used |
 | 0.1.17 | 30 Dec | Memory no longer grows while playing Subway Surfers |
 | 0.1.16 | 30 Dec | Subway Surfers playable; a much faster ARM64 emulator; add apps from any folder |
 | 0.1.14 | 30 Dec | Fullscreen; Roblox starts 1.7 s faster on small Intel processors |

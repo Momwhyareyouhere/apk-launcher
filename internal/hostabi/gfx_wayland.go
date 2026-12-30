@@ -438,6 +438,8 @@ func wlOnGlobal(data, registry, name, iface, version uintptr) {
 		wlOverlay.subcompositorName = uintptr(uint32(name))
 	case wpViewporterInterfaceName:
 		renderScale.viewporterName = uintptr(uint32(name))
+	case idleManagerInterface:
+		idle.managerName = uintptr(uint32(name))
 	case "zxdg_decoration_manager_v1":
 		wl.decorationMgrName = uintptr(uint32(name))
 	default:
@@ -634,7 +636,10 @@ func wlOnKeymap(data, keyboard, format, fd, size uintptr) {
 }
 
 //go:noinline
-func wlOnKeyboardEnter(data, keyboard, serial, surface, keys uintptr) { wlStats.kbEnter.Add(1) }
+func wlOnKeyboardEnter(data, keyboard, serial, surface, keys uintptr) {
+	wlStats.kbEnter.Add(1)
+	windowFocused.Store(true)
+}
 
 // Keys still held when focus moves elsewhere would otherwise stay down in the
 // engine: release the modifiers (the engine sees their key-up).
@@ -642,6 +647,7 @@ func wlOnKeyboardEnter(data, keyboard, serial, surface, keys uintptr) { wlStats.
 //go:noinline
 func wlOnKeyboardLeave(data, keyboard, serial, surface uintptr) {
 	wlStats.kbLeave.Add(1)
+	windowFocused.Store(false)
 	stopRepeat(0)
 	for _, k := range []int{29, 42, 54, 56, 97, 100, 125, 126} {
 		input.mu.Lock()

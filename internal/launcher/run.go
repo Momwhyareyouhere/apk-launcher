@@ -96,12 +96,7 @@ func Command(in *Instance) (*exec.Cmd, error) {
 // arm64Command starts Roblox in the ARM64 mode: rbxrt-arm64, which the
 // launcher builds with its own arm64emu.
 func arm64Command(in *Instance) (*exec.Cmd, error) {
-	prog := arm64Runner(filepath.Dir(in.dir))
-	if !isExecutable(prog) {
-		if p := bundled("rbxrt-arm64"); p != "" { // the AppImage's, until an update
-			prog = p
-		}
-	}
+	prog := arm64Program(filepath.Dir(in.dir), "rbxrt-arm64")
 	if p := os.Getenv("APK_LAUNCHER_RBXRT_ARM64"); p != "" {
 		prog = p
 	}
@@ -122,12 +117,7 @@ func arm64Command(in *Instance) (*exec.Cmd, error) {
 // arm64UnityCommand starts a Unity game that has only ARM libraries:
 // unityrt-arm64, unityrt with the emulator, which runs their arm64-v8a ones.
 func arm64UnityCommand(in *Instance) (*exec.Cmd, error) {
-	prog := arm64UnityRunner(filepath.Dir(in.dir))
-	if !isExecutable(prog) {
-		if p := bundled("unityrt-arm64"); p != "" { // the AppImage's, until an update
-			prog = p
-		}
-	}
+	prog := arm64Program(filepath.Dir(in.dir), "unityrt-arm64")
 	if p := os.Getenv("APK_LAUNCHER_UNITYRT_ARM64"); p != "" {
 		prog = p
 	}

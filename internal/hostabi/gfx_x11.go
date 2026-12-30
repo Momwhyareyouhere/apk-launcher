@@ -23,6 +23,7 @@ type x11State struct {
 	fnXStoreName          uintptr
 	fnXFlush              uintptr
 	fnXSelectInput        uintptr
+	fnXResetScreenSaver   uintptr
 	fnXPending            uintptr
 	fnXNextEvent          uintptr
 
@@ -42,6 +43,7 @@ const (
 	x11ButtonReleaseMask = 1 << 3
 	x11LeaveWindowMask   = 1 << 5
 	x11PointerMotionMask = 1 << 6
+	x11FocusChangeMask   = 1 << 21
 
 	x11KeyPress      = 2
 	x11KeyRelease    = 3
@@ -49,6 +51,8 @@ const (
 	x11ButtonRelease = 5
 	x11MotionNotify  = 6
 	x11LeaveNotify   = 8
+	x11FocusIn       = 9
+	x11FocusOut      = 10
 	x11ClientMessage = 33
 )
 
@@ -65,6 +69,7 @@ func openX11(w, h int) error {
 	x11.fnXDefaultRootWindow = hostDlsym(xlib, "XDefaultRootWindow")
 	x11.fnXCreateSimpleWindow = hostDlsym(xlib, "XCreateSimpleWindow")
 	x11.fnXMapWindow = hostDlsym(xlib, "XMapWindow")
+	x11.fnXResetScreenSaver = hostDlsym(xlib, "XResetScreenSaver")
 	x11.fnXStoreName = hostDlsym(xlib, "XStoreName")
 	x11.fnXFlush = hostDlsym(xlib, "XFlush")
 	x11.fnXSelectInput = hostDlsym(xlib, "XSelectInput")
@@ -106,7 +111,8 @@ func x11SetupInput(xlib uintptr) {
 	}
 	dpy, win := x11.display, x11.window
 	callHostC(x11.fnXSelectInput, &[9]uintptr{dpy, win, x11KeyPressMask | x11KeyReleaseMask |
-		x11ButtonPressMask | x11ButtonReleaseMask | x11LeaveWindowMask | x11PointerMotionMask})
+		x11ButtonPressMask | x11ButtonReleaseMask | x11LeaveWindowMask | x11PointerMotionMask |
+		x11FocusChangeMask})
 	// The user's keyboard layout, from the X server (xkb.go).
 	if !xkbInitX11(dpy) {
 		fmt.Fprintf(os.Stderr, "rbxrt: input: could not read the keyboard layout; using US\n")
@@ -180,6 +186,8 @@ func x11Dispatch(ev uintptr) {
 	case x11KeyPress, x11KeyRelease:
 		setCapsLock(state&2 != 0)                   // LockMask, as of before this event
 		keyEvent(int(detail)-8, typ == x11KeyPress) // X keycodes are evdev + 8
+	case x11FocusIn, x11FocusOut:
+		windowFocused.Store(typ == x11FocusIn)
 	case x11ClientMessage:
 		if x11.wmDelete != 0 && *(*uintptr)(unsafe.Pointer(ev + 56)) == x11.wmDelete {
 			syscall.Kill(os.Getpid(), syscall.SIGINT)

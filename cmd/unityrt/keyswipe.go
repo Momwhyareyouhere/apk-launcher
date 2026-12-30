@@ -15,6 +15,7 @@ import (
 var (
 	keySwipes   bool          // this game wants them
 	queuedTaps  []scriptedTap // frame: how many frames from now
+	fingerFree  int           // the frame from which no swipe is under way
 	keysHeld    = map[int]bool{}
 	controlFile = os.Getenv("UNITYRT_CONTROL")
 )
@@ -85,8 +86,9 @@ func controlTaps(frame int) []scriptedTap {
 	}
 	taps := queuedTaps
 	queuedTaps = nil
-	for i := range taps {
-		taps[i].frame += frame
+	for i := range taps { // one finger: each begins after the one before
+		taps[i].frame = max(taps[i].frame+frame, fingerFree)
+		fingerFree = taps[i].frame + taps[i].steps + 1
 	}
 	return taps
 }

@@ -141,6 +141,7 @@ func inputDriver(im *loader.Image) func() {
 		return 0
 	})
 	go replayInput(os.Getenv("RBXRT_INPUT_REPLAY"))
+	pads := gamepadDriver(im)
 
 	return func() {
 		if pendingLeave.Swap(false) && leaveFn != 0 {
@@ -172,6 +173,9 @@ func inputDriver(im *loader.Image) func() {
 		}
 		if box := textBoxToCheck(); box != 0 && infoFn != 0 {
 			hostabi.CallGuestInt3(infoFn, env, glCls, box) // the answer comes to setupTextInput
+		}
+		if pads != nil {
+			pads(appReady.Load())
 		}
 		for _, e := range hostabi.PollInput() {
 			switch e.Kind {

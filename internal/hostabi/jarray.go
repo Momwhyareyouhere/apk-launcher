@@ -102,6 +102,16 @@ func NewIntArray(v []int32) uintptr {
 	return newPrimArray(b, 4)
 }
 
+// IntArrayElements returns the elements of an int[] (nil if h is none).
+func IntArrayElements(h uintptr) []int32 {
+	b, _ := byteArray(h)
+	v := make([]int32, len(b)/4)
+	for i := range v {
+		v[i] = *(*int32)(unsafe.Pointer(&b[4*i]))
+	}
+	return v
+}
+
 func byteArray(h uintptr) ([]byte, bool) {
 	jniArrays.Lock()
 	defer jniArrays.Unlock()

@@ -22,9 +22,12 @@ git -C "$EMU" merge-base --is-ancestor "$FULL" origin/HEAD ||
 	{ echo "arm64emu's last commit is not on GitHub yet: push it first"; exit 1; }
 SHORT=$(git -C "$EMU" rev-parse --short=7 HEAD)
 TAG=build-$SHORT
-if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
-	echo "release $TAG exists already"; exit 1
-fi
+# The programs also change with apk-launcher: the same emulator again gets a
+# number (build-<commit>-2).
+N=1
+while gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; do
+	N=$((N + 1)); TAG=build-$SHORT-$N
+done
 
 if [ -z "$SKIP_PROGRAMS" ]; then
 	packaging/build.sh
@@ -44,7 +47,7 @@ tar -C "$OUT/files" --owner=0 --group=0 --numeric-owner -czf "$OUT/$ASSET" rbxrt
 (cd "$OUT" && sha256sum "$ASSET" > "$ASSET.sha256")
 SUM=$(cut -d' ' -f1 "$OUT/$ASSET.sha256")
 
-gh release create "$TAG" -R "$REPO" --target "$FULL" --title "arm64emu $SHORT" \
+gh release create "$TAG" -R "$REPO" --latest --target "$FULL" --title "arm64emu $SHORT" \
 	"$OUT/$ASSET" "$OUT/$ASSET.sha256" --notes "$(cat <<NOTES
 $(git -C "$EMU" log -1 --format=%s)
 

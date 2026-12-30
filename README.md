@@ -55,6 +55,9 @@ it and closes by itself. You stay signed in the next time.
 **Good to know**
 
 - **F11** switches fullscreen on and off (on Wayland desktops). So does Alt+Enter.
+- **Controller:** plug it in or pair it, before or while you play. Roblox and
+  Unity games find it by themselves. In Subway Surfers, a stick or the D-pad
+  swipes, A is the hoverboard, and B or Start goes back.
 - **Is a game slow?** Set the picture to **Balanced** in the app's menu, then
   start Roblox again.
 
