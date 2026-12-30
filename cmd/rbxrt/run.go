@@ -177,8 +177,8 @@ func cmdRun(args []string) error {
 		return err
 	}
 
-	// The launch reads its inputs from the environment (see the README's
-	// boot inputs); an explicit setting by the user wins.
+	// The launch reads its inputs from the environment (see
+	// docs/DEVELOPMENT.md); an explicit setting by the user wins.
 	setDefault := func(k, v string) {
 		if os.Getenv(k) == "" {
 			os.Setenv(k, v)
