@@ -383,8 +383,37 @@ func launchGameActivity(im *loader.Image, handle uintptr) error {
 			return 0
 		}
 	}
+	if inner := pump; inner != nil {
+		resize := surfaceResizer(im, handle)
+		pump = func() int {
+			resize()
+			return inner()
+		}
+	}
 	holdForRendering(im, pump)
 	return nil
+}
+
+// surfaceResizer returns the main loop's step that passes a new window size on,
+// as Android does when the screen turns: the display's numbers change, the
+// activity's surface callback comes, and Roblox's Java app hands the surface to
+// the engine again.
+func surfaceResizer(im *loader.Image, handle uintptr) func() {
+	env := hostabi.JNIEnvAddr()
+	changed, _ := hostabi.NativeMethod("com/google/androidgamesdk/GameActivity", "onSurfaceChangedNative")
+	return func() {
+		w, h, ok := hostabi.EngineResize()
+		if !ok {
+			return
+		}
+		mainLoopAt("onSurfaceChangedNative")
+		defer mainLoopAt("idle")
+		setDisplaySize(w, h)
+		if changed != 0 {
+			hostabi.CallGuestInt8(changed, env, javaActivity, handle, javaSurface,
+				windowFormatRGBA8888, uintptr(w), uintptr(h), 0)
+		}
+	}
 }
 
 // bootWatchdog reports where the Java handshake is stuck. It returns a stop

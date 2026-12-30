@@ -233,6 +233,9 @@ func keyEvent(evdev int, down bool) {
 	}
 	meta := input.meta
 	input.mu.Unlock()
+	if windowKey(evdev, down, meta) {
+		return
+	}
 	if !haveLayout {
 		ch = keyRune(evdev, meta)
 	}

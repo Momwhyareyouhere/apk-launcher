@@ -27,6 +27,7 @@ const (
 	vkStructWaylandSurface = 1000006000 // VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR
 	vkExtPropSize          = 260        // VkExtensionProperties: name[256], version
 	vkErrorInitFailed      = -3
+	vkSuboptimal           = 1000001003
 
 	extAndroidSurface = "VK_KHR_android_surface"
 	extWaylandSurface = "VK_KHR_wayland_surface"
@@ -40,7 +41,9 @@ var vulkan struct {
 	inst    uintptr
 	thunks  map[string]uintptr
 	present uintptr
-	procs   sync.Map // instance functions looked up by the wrappers
+
+	createSwapchain uintptr
+	procs           sync.Map // instance functions looked up by the wrappers
 }
 
 // UseVulkan lets the engine load libvulkan.so. Call it after InitGraphics and
@@ -70,6 +73,7 @@ func UseVulkan() {
 		"vkGetPhysicalDeviceSurfaceCapabilities2KHR": goVkGetSurfaceCapabilities2,
 		"vkGetPhysicalDeviceSurfacePresentModesKHR":  goVkGetPresentModes,
 		"vkQueuePresentKHR":                          goVkQueuePresent,
+		"vkCreateSwapchainKHR":                       goVkCreateSwapchain,
 	} {
 		v.thunks[name] = mkThunk(funcAddr(fn))
 	}
@@ -161,6 +165,10 @@ func goVkGetDeviceProcAddr(dev, name uintptr) uintptr {
 		vulkan.present = a
 		return vulkan.thunks["vkQueuePresentKHR"]
 	}
+	if cstr(name) == "vkCreateSwapchainKHR" && a != 0 {
+		vulkan.createSwapchain = a
+		return vulkan.thunks["vkCreateSwapchainKHR"]
+	}
 	return a
 }
 
@@ -249,5 +257,22 @@ func goVkQueuePresent(queue, info uintptr) uintptr {
 	if f := overlayFunc.Load(); f != nil {
 		wlOverlayFrame(*f)
 	}
-	return callHostC(vulkan.present, &[9]uintptr{queue, info})
+	r := callHostC(vulkan.present, &[9]uintptr{queue, info})
+	if int32(r) == 0 && winSize.swapchainStale.Load() {
+		return vkSuboptimal // as Android answers after the screen has turned
+	}
+	return r
+}
+
+//go:noinline
+func goVkCreateSwapchain(dev, info, alloc, out uintptr) uintptr {
+	// VkSwapchainCreateInfoKHR: imageExtent at 44.
+	w, h := *(*uint32)(unsafe.Pointer(info + 44)), *(*uint32)(unsafe.Pointer(info + 48))
+	if debugGFX {
+		writeStderrRaw(fmt.Sprintf("rbxrt: vulkan: swapchain %dx%d\n", w, h))
+	}
+	if int(w) == gfx.width && int(h) == gfx.height {
+		winSize.swapchainStale.Store(false)
+	}
+	return callHostC(vulkan.createSwapchain, &[9]uintptr{dev, info, alloc, out})
 }

@@ -297,8 +297,7 @@ func seedJavaValues() {
 	hostabi.SetFakeField(classDisplayMetrics, "density", uintptr(math.Float32bits(float32(density))))
 	hostabi.SetFakeField(classDisplayMetrics, "scaledDensity", uintptr(math.Float32bits(float32(density))))
 	hostabi.SetFakeField(classDisplayMetrics, "densityDpi", uintptr(math.Round(160*density)))
-	hostabi.SetFakeField(classDisplayMetrics, "widthPixels", uintptr(width))
-	hostabi.SetFakeField(classDisplayMetrics, "heightPixels", uintptr(height))
+	setDisplaySize(width, height)
 	hostabi.SetFakeField(classDisplayMetrics, "xdpi", uintptr(math.Float32bits(float32(160*density))))
 	hostabi.SetFakeField(classDisplayMetrics, "ydpi", uintptr(math.Float32bits(float32(160*density))))
 	hostabi.SetFakeMethodResult(classResources, "getAssets",
@@ -384,6 +383,12 @@ func appUserAgent() string {
 	dpi := int(math.Round(160 * hostabi.RenderScale()))
 	return fmt.Sprintf("Mozilla/5.0 (%dMB; %dx%d; %dx%d; %dx%d; %s; %s) AppleWebKit/537.36 (KHTML, like Gecko)  ROBLOX Android App %s Phone Hybrid()  ",
 		4096, w, h, dpi, dpi, w, h, "rbxrt rbxrt", androidRelease, activeProfile.version)
+}
+
+// setDisplaySize is the display's size in DisplayMetrics.
+func setDisplaySize(w, h int) {
+	hostabi.SetFakeField(classDisplayMetrics, "widthPixels", uintptr(w))
+	hostabi.SetFakeField(classDisplayMetrics, "heightPixels", uintptr(h))
 }
 
 // screenSize is the size of the surface the engine draws on.

@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bufio"
 	"compress/gzip"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"apk-launcher/internal/sha2"
 )
 
 // Updating the ARM64 emulator by download: every arm64emu release on GitHub
@@ -151,7 +152,7 @@ func (s *Store) Arm64Download(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	h := sha256.New()
+	h := sha2.New256()
 	pw := &progressWriter{w: w, total: size, next: time.Now()}
 	_, err = io.Copy(io.MultiWriter(f, h, pw), resp.Body)
 	f.Close()

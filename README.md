@@ -258,6 +258,13 @@ Your login is saved in `~/rbxrt-instance/data/session.json`. That file is
 private to your user, but anyone who gets it can use your account: don't share
 it or upload it. Signing out in Roblox, or deleting the file, removes it.
 
+### Fullscreen
+
+F11 or Alt+Enter switches fullscreen on and off; the window can also be maximized
+or resized. Roblox then draws at the new size, which on a slow graphics chip
+costs frames: the picture setting *Balanced* helps. With OpenGL ES (ARM64 apps)
+the picture is stretched instead. This needs a Wayland desktop.
+
 ### Settings
 
 Settings are environment variables, for example

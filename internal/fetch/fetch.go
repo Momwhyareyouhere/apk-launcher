@@ -12,7 +12,6 @@ package fetch
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -25,6 +24,7 @@ import (
 	"time"
 
 	"apk-launcher/internal/apk"
+	"apk-launcher/internal/sha2"
 )
 
 // Package is the Roblox client's Android package name.
@@ -278,7 +278,7 @@ func downloadTemp(ctx context.Context, client *http.Client, url, dir string, pro
 		return nil, &statusError{url, resp.StatusCode}
 	}
 
-	h := sha256.New()
+	h := sha2.New256()
 	var body io.Reader = resp.Body
 	if progress != nil {
 		body = &progressReader{r: resp.Body, total: resp.ContentLength, fn: progress}

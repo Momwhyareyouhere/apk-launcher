@@ -16,6 +16,8 @@ import (
 	"hash"
 	"io"
 	"math/big"
+
+	"apk-launcher/internal/sha2"
 )
 
 // APK Signature Scheme block IDs inside the APK signing block.
@@ -338,7 +340,7 @@ func parseOneSigner(data []byte, v3 bool) (*signer, error) {
 func newContentHash(name string) hash.Hash {
 	switch name {
 	case "SHA-256":
-		return sha256.New()
+		return sha2.New256()
 	case "SHA-512":
 		return sha512.New()
 	}

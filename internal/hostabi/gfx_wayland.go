@@ -370,6 +370,8 @@ func openWayland(w, h int) error {
 	}
 	waylandLoadCursor()
 
+	waylandSizeInit(w, h)
+
 	// The first commit carries no buffer; the compositor answers it with the
 	// initial configure, which must be acknowledged before a buffer is attached.
 	wlMarshal(wl.surface, wlSurfaceCommit, 0, wlVersion(wl.surface))
@@ -455,20 +457,21 @@ func xdgOnPing(data, wmBase, serial uintptr) {
 func xdgOnSurfaceConfigure(data, xdgSurface, serial uintptr) {
 	wlMarshal(xdgSurface, xdgSurfaceAckConfigure, 0, waylandXdgWmBaseVersion, uintptr(uint32(serial)))
 	// Later acks take effect with the next commit, which Mesa makes on the
-	// next swap.
+	// next swap; so does the new size.
+	waylandApplySize()
 	wl.configured = true
 }
 
-// The engine renders at the size it was given at start-up, so a size suggested
-// by the compositor is not applied: the buffer keeps its size and the
-// compositor places it (xdg-shell allows a buffer that differs from the
-// suggestion).
+// The size takes effect with the xdg_surface.configure that follows
+// (winsize.go).
 //
 //go:noinline
 func xdgOnToplevelConfigure(data, toplevel, width, height, states uintptr) {
 	if debugGFX {
 		fmt.Fprintf(os.Stderr, "rbxrt: gfx: xdg_toplevel.configure %dx%d\n", int32(width), int32(height))
 	}
+	winSize.wantW, winSize.wantH = int(int32(width)), int(int32(height))
+	winSize.fullscreen.Store(hasState(states, xdgStateFullscreen))
 }
 
 // Closing the window stops the runtime the same way Ctrl-C does.
@@ -567,7 +570,8 @@ func wlOnPointerEnter(data, pointer, serial, surface, x, y uintptr) {
 		wlMarshal(pointer, wlPointerSetCursor, 0, 1, uintptr(uint32(serial)), wl.cursorSurface,
 			wl.cursorHotX, wl.cursorHotY)
 	}
-	pointerEvent(PointerMove, 0, wlFixed(x), wlFixed(y))
+	px, py := enginePoint(wlFixed(x), wlFixed(y))
+	pointerEvent(PointerMove, 0, px, py)
 }
 
 //go:noinline
@@ -580,7 +584,8 @@ func wlOnPointerLeave(data, pointer, serial, surface uintptr) {
 //go:noinline
 func wlOnPointerMotion(data, pointer, time, x, y uintptr) {
 	wlStats.ptrMotion.Add(1)
-	pointerEvent(PointerMove, 0, wlFixed(x), wlFixed(y))
+	px, py := enginePoint(wlFixed(x), wlFixed(y))
+	pointerEvent(PointerMove, 0, px, py)
 }
 
 //go:noinline

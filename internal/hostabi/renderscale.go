@@ -25,7 +25,6 @@ const (
 
 var renderScale = struct {
 	scale          float64
-	winW, winH     int     // the window, when it differs from gfx.width and height
 	viewporterName uintptr // set by wlOnGlobal
 }{scale: 1}
 
@@ -41,8 +40,8 @@ func RenderScale() float64 { return renderScale.scale }
 
 // windowPixels is the window's size, where WindowSize is the engine's surface.
 func windowPixels() (int, int) {
-	if renderScale.winW != 0 {
-		return renderScale.winW, renderScale.winH
+	if vulkan.enabled && winSize.w != 0 {
+		return winSize.w, winSize.h
 	}
 	return gfx.width, gfx.height
 }
@@ -58,20 +57,18 @@ func parseRenderScale(s string) float64 {
 
 // scaledSize is w by h at scale, in even numbers.
 func scaledSize(w, h int, scale float64) (int, int) {
+	if scale == 1 {
+		return w, h
+	}
 	f := func(n int) int { return int(math.Round(float64(n)*scale/2)) * 2 }
 	return f(w), f(h)
 }
 
-// applyRenderScale sets the engine's surface up at the wanted size. It is
-// called once the engine is known to draw with Vulkan on a Wayland window.
-func applyRenderScale() {
-	scale := parseRenderScale(os.Getenv("RBXRT_RENDER_SCALE"))
-	if scale == 1 {
-		return
-	}
+// newViewport makes the window's wp_viewport, or returns 0 if the compositor
+// cannot stretch windows.
+func newViewport() uintptr {
 	if renderScale.viewporterName == 0 {
-		fmt.Fprintf(os.Stderr, "rbxrt: graphics: the compositor cannot stretch windows (no wp_viewporter); drawing at full size\n")
-		return
+		return 0
 	}
 	wpGetViewportTypes = [2]uintptr{uintptr(unsafe.Pointer(&wpViewportIface)), wl.surfaceIface}
 	wpViewporterRequests = []wlMessage{
@@ -88,18 +85,24 @@ func applyRenderScale() {
 	mgr := wlMarshal(wl.registry, wlRegistryBind, uintptr(unsafe.Pointer(&wpViewporterIface)), 1,
 		renderScale.viewporterName, CString(wpViewporterInterfaceName), 1, 0)
 	if mgr == 0 {
+		return 0
+	}
+	return wlMarshal(mgr, wpViewporterGetViewport, uintptr(unsafe.Pointer(&wpViewportIface)), 1, 0, wl.surface)
+}
+
+// applyRenderScale sets the engine's surface up at the wanted size. It is
+// called once the engine is known to draw with Vulkan on a Wayland window.
+func applyRenderScale() {
+	scale := parseRenderScale(os.Getenv("RBXRT_RENDER_SCALE"))
+	if scale == 1 {
 		return
 	}
-	vp := wlMarshal(mgr, wpViewporterGetViewport, uintptr(unsafe.Pointer(&wpViewportIface)), 1, 0, wl.surface)
-	if vp == 0 {
+	s := &winSize
+	if s.viewport == 0 {
+		fmt.Fprintf(os.Stderr, "rbxrt: graphics: the compositor cannot stretch windows (no wp_viewporter); drawing at full size\n")
 		return
 	}
-	w, h := gfx.width, gfx.height
-	wlMarshal(vp, wpViewportSetDestination, 0, 1, uintptr(w), uintptr(h))
-	renderScale.scale, renderScale.winW, renderScale.winH = scale, w, h
-	gfx.width, gfx.height = scaledSize(w, h, scale)
-	// If the engine falls back to GL after all, its surface has the same size.
-	if fn := hostDlsym(wl.eglLib, "wl_egl_window_resize"); fn != 0 {
-		callHostC(fn, &[9]uintptr{wl.eglWin, uintptr(gfx.width), uintptr(gfx.height), 0, 0})
-	}
+	wlMarshal(s.viewport, wpViewportSetDestination, 0, 1, uintptr(s.w), uintptr(s.h))
+	renderScale.scale = scale
+	setEngineSize(scaledSize(s.w, s.h, scale))
 }
