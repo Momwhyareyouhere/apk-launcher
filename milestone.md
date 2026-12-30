@@ -2,7 +2,7 @@
 
 What works, what came when, and what is still open. The technical notes on how
 each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
-30 December 2026, version 0.1.18.
+30 December 2026, version 0.1.19.
 
 ## Where it stands
 
@@ -18,7 +18,8 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 - [x] Download from the launcher, checked against Roblox's signature
 - [~] Speed in games on small laptops: heat and the graphics chip are the limit
 - [~] The phone (ARM64) version: shows its pages, too slow to play
-- [ ] Voice chat, microphone and camera
+- [x] Camera: the avatar's face follows the player's (tried in Natural Disaster Survival). Webcams that offer YUYV; not tried in the ARM64 mode
+- [ ] Voice chat and microphone
 
 **Launcher**
 
@@ -49,6 +50,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 | Version | Date (2026) | What it brought |
 |---|---|---|
 | 0.1.18 | 30 Dec | Game controllers, and the laptop stays awake while one is used |
+| 0.1.19 | 30 Dec | Camera in Roblox: the avatar's face copies yours |
 | 0.1.17 | 30 Dec | Memory no longer grows while playing Subway Surfers |
 | 0.1.16 | 30 Dec | Subway Surfers playable; a much faster ARM64 emulator; add apps from any folder |
 | 0.1.14 | 30 Dec | Fullscreen; Roblox starts 1.7 s faster on small Intel processors |

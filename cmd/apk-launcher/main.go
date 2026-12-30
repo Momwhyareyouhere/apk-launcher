@@ -38,6 +38,7 @@ const usage = `usage: apk-launcher [<command> ...]
   set-arm64 <name> on|off                  run an app in the ARM64 mode (Roblox)
   set-picture <name> default|balanced      balanced draws Roblox smaller than its window:
                                            less sharp, less work for the graphics chip
+  set-camera <name> on|off                 let Roblox use the webcam (off unless you allow it)
   update-info <name>                       read the app's name and icon again
   clear-data <name>                        delete its data (saves, logins), keep the app
   remove <name>                            delete it with all its data
@@ -304,6 +305,20 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Printf("%s: picture %s from its next start on\n", in.Name, strings.ToLower(rest[1]))
+		return nil
+
+	case "set-camera":
+		if len(rest) != 2 || (rest[1] != "on" && rest[1] != "off") {
+			return fmt.Errorf("usage: apk-launcher set-camera <name> on|off")
+		}
+		in, err := s.SetCamera(rest[0], rest[1] == "on")
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: camera %s from its next start on\n", in.Name, rest[1])
+		if p := launcher.CameraProblem(); in.Camera && p != "" {
+			fmt.Println(p)
+		}
 		return nil
 
 	case "set-arm64":

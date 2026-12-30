@@ -653,6 +653,7 @@ func javaBootKick(im *loader.Image) (pump func() int) {
 	initParams := hostabi.NewFakeObject(classInitArgs)
 	call("nativeAppBridgeV2InitWithParams", initParams)
 	registerWebView(im.Exports, env, session.webCookies)
+	registerCamera(im.Exports, env)
 	// The app's main activity announces the app start here. The engine then
 	// creates the parts that listen on its message bus for the app's whole
 	// life; without it the web view's messages reach nobody, so Roblox's

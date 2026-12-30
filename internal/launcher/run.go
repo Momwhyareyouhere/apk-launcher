@@ -132,7 +132,7 @@ func finish(in *Instance, prog string, args []string) *exec.Cmd {
 	cmd.Dir = in.DataDir()
 	// the game window's title: the instance's name (rbxrt and unityrt read it)
 	cmd.Env = append(os.Environ(), "APK_LAUNCHER_TITLE="+in.WindowTitle())
-	cmd.Env = append(append(cmd.Env, drawSizeEnv(in)...), in.Env...)
+	cmd.Env = append(append(append(cmd.Env, drawSizeEnv(in)...), cameraEnv(in)...), in.Env...)
 	// the window for Roblox's own web pages (the sign-in's security check);
 	// the downloaded rbxrt-arm64 has none beside it
 	if p := bundled("rbxrt-web"); p != "" && os.Getenv("RBXRT_WEB") == "" {

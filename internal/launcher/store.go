@@ -31,6 +31,8 @@ type Instance struct {
 	// DrawSize is the size Roblox draws at, in percent of its window (see
 	// drawsize.go); 0 is full size.
 	DrawSize int `json:"drawSize,omitempty"`
+	// Camera lets Roblox use the webcam (see camera.go).
+	Camera bool `json:"camera,omitempty"`
 
 	dir string
 }

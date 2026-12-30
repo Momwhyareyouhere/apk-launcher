@@ -105,6 +105,13 @@ func newDirectBufferAt(addr, size uintptr) uintptr {
 	return obj
 }
 
+// DirectBuffer is the address and size of a direct ByteBuffer, the engine's or
+// one from NewDirectBuffer; size 0 if obj is none.
+func DirectBuffer(obj uintptr) (addr, size uintptr) {
+	b, _ := directBuffer(obj)
+	return b[0], b[1]
+}
+
 func directBuffer(obj uintptr) ([2]uintptr, bool) {
 	directBuffers.Lock()
 	defer directBuffers.Unlock()

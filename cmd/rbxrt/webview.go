@@ -124,17 +124,6 @@ func registerWebView(exports map[string]uintptr, env uintptr, cookies func() []s
 	hostabi.CallGuestInt8(exports[classBus+"setRequestHandlerRaw"], env, bus,
 		str(protocol), str(v.keys["getIsAvailableId"]), available, 0, 0, 0)
 
-	// The engine runs these on whichever of its threads published.
-	handlers := map[uintptr]func(params map[string]any){}
-	hostabi.SetFakeMethodCallFunc(classRawCb, "run", func(obj uintptr, _ string, args [3]uintptr) uintptr {
-		if f := handlers[obj]; f != nil {
-			text, _ := hostabi.JavaStringValue(args[0])
-			var params map[string]any
-			json.Unmarshal([]byte(text), &params) // closeWindow has none
-			f(params)
-		}
-		return 0
-	})
 	subs := []struct {
 		id string
 		cb uintptr
@@ -142,8 +131,7 @@ func registerWebView(exports map[string]uintptr, env uintptr, cookies func() []s
 	for method, f := range map[string]func(map[string]any){
 		"getOpenWindowId": v.open, "getMutateWindowId": v.mutate, "getCloseWindowId": v.close,
 	} {
-		cb := hostabi.NewFakeObject(classRawCb)
-		handlers[cb] = f
+		cb := busCallback(f)
 		subs = append(subs, struct {
 			id string
 			cb uintptr
@@ -160,6 +148,25 @@ func registerWebView(exports map[string]uintptr, env uintptr, cookies func() []s
 		hostabi.CallGuestInt8(exports[classBus+"publishRaw"], env, bus, str(closeID), str("{}"), 0, 0, 0, 0)
 	}
 	hostabi.CallGuestInt3(exports[classWebView+"initializeAndroidWebViewProtocol"], env, webCls, 0)
+}
+
+var busCallbacks sync.Map // RawCallback object -> func(map[string]any)
+
+// busCallback makes an object the engine's message bus can deliver to. The
+// engine runs f on whichever of its threads published.
+func busCallback(f func(params map[string]any)) uintptr {
+	hostabi.SetFakeMethodCallFunc(classRawCb, "run", func(obj uintptr, _ string, args [3]uintptr) uintptr {
+		if f, ok := busCallbacks.Load(obj); ok {
+			text, _ := hostabi.JavaStringValue(args[0])
+			var params map[string]any
+			json.Unmarshal([]byte(text), &params) // some messages have none
+			f.(func(map[string]any))(params)
+		}
+		return 0
+	})
+	cb := hostabi.NewFakeObject(classRawCb)
+	busCallbacks.Store(cb, f)
+	return cb
 }
 
 // webProgram finds rbxrt-web: where the launcher says it is, beside this

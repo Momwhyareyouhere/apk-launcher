@@ -243,6 +243,7 @@ func (g *gui) menu(in *launcher.Instance) *fyne.Menu {
 		fyne.NewMenuItem("Clear data…", func() { g.clearData(in) }),
 		g.arm64Item(in),
 		g.drawSizeItem(in),
+		g.cameraItem(in),
 		fyne.NewMenuItem("Remove…", func() { g.remove(in) }),
 	)
 }
@@ -653,6 +654,28 @@ func (g *gui) arm64Item(in *launcher.Instance) *fyne.MenuItem {
 	})
 	item.Checked = in.Arm64
 	item.Disabled = (!in.Arm64 && !launcher.CanArm64(in)) || launcher.OnlyArm64(in)
+	return item
+}
+
+// cameraItem lets Roblox use the webcam, or not.
+func (g *gui) cameraItem(in *launcher.Instance) *fyne.MenuItem {
+	item := fyne.NewMenuItem("Allow camera", func() {
+		on := !in.Camera
+		if _, err := g.store.SetCamera(in.Name, on); err != nil {
+			dialog.ShowError(err, g.win)
+			return
+		}
+		g.refresh()
+		if on {
+			text := in.Name + " can use your webcam from its next start on.\nRoblox turns it on only when you turn on your camera in a game."
+			if p := launcher.CameraProblem(); p != "" {
+				text += "\n\n" + p
+			}
+			dialog.ShowInformation("Camera allowed", text, g.win)
+		}
+	})
+	item.Checked = in.Camera
+	item.Disabled = !launcher.CanCamera(in)
 	return item
 }
 

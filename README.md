@@ -58,6 +58,12 @@ it and closes by itself. You stay signed in the next time.
 - **Controller:** plug it in or pair it, before or while you play. Roblox and
   Unity games find it by themselves. In Subway Surfers, a stick or the D-pad
   swipes, A is the hoverboard, and B or Start goes back.
+- **Camera:** your avatar's face can copy yours. Choose **Allow camera** in the
+  app's menu, start Roblox again, then turn on your camera in the game. Roblox
+  decides which accounts and games may use it; in some games it turns itself off
+  at once. Your avatar needs a head that can move its face. In the Flatpak, allow
+  webcams first (this opens all your devices to it):
+  `flatpak override --user --device=all io.github.momwhyareyouhere.apklauncher`
 - **Is a game slow?** Set the picture to **Balanced** in the app's menu, then
   start Roblox again.
 
@@ -78,7 +84,7 @@ Not every app works:
 Videos in Unity games need FFmpeg. Most Linux systems have it, and the Flatpak
 brings its own.
 
-Not working yet: voice chat and camera in Roblox.
+Not working yet: voice chat in Roblox.
 
 ## Something went wrong?
 

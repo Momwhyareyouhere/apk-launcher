@@ -49,6 +49,9 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+	if cameraAllowed() {
+		hostabi.UseCamera()
+	}
 	var err error
 	switch os.Args[1] {
 	case "verify":
