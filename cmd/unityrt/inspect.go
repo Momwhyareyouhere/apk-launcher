@@ -55,8 +55,14 @@ func exported(name string) uintptr {
 			return a
 		}
 	}
+	if emulatorSymbol != nil {
+		return emulatorSymbol(name)
+	}
 	return 0
 }
+
+// emulatorSymbol finds a function of the game's in the ARM64 mode (arm64.go).
+var emulatorSymbol func(name string) uintptr
 
 // cell is a word for the game to write to. On the heap: a Go stack can move
 // during a call, which the game would not know.

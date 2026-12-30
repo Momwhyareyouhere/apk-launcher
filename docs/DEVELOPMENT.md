@@ -164,7 +164,9 @@ implemented (otherwise NULL, like an older Android).
 - **Audio:** AAudio on PulseAudio/PipeWire (`aaudio.go`), in FMOD's callback
   mode, output only. FMOD's Java capability queries are answered so it picks
   AAudio.
-- **Media:** a real `AMediaFormat`; `AMediaCodec`/`AImageReader` report no codec,
+- **Media:** a real `AMediaFormat`; for Unity games `AMediaExtractor` and
+  `AMediaCodec` play videos with the PC's FFmpeg (`mediaplay.go`). In rbxrt
+  `AMediaCodec`/`AImageReader` report no codec,
   like a device without one (`media.go`).
 - **Thermal:** `AThermal_*` from the host's thermal sensors (`thermal.go`).
 - Also `ALooper`, `AAssetManager` (backed by the APK), `AConfiguration`,

@@ -2,7 +2,7 @@
 
 What works, what came when, and what is still open. The technical notes on how
 each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
-30 December 2026, version 0.1.14.
+30 December 2026, version 0.1.15.
 
 ## Where it stands
 
@@ -30,7 +30,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 
 - [x] Graphics, touch, sound and saved settings; Vector is playable
 - [~] Games with only ARM libraries: LAC shows its first screen
-- [ ] Videos
+- [x] Videos, with sound (tested in a Unity 6 engine; not yet with a game's own)
 
 **Java apps** ([dexvm](https://github.com/Momwhyareyouhere/dexvm))
 
@@ -45,6 +45,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 | Version | Date (2026) | What it brought |
 |---|---|---|
 | 0.1.14 | 30 Dec | Fullscreen; Roblox starts 1.7 s faster on small Intel processors |
+| 0.1.15 | 30 Dec | Videos in Unity games, with sound |
 | 0.1.13 | 29 Dec | The launcher recognises running games; Android apps scroll |
 | 0.1.12 | 29 Dec | Less wasted processor work in Roblox |
 | 0.1.11 | 29 Dec | Picture setting: Default or Balanced |
@@ -391,6 +392,24 @@ What it took on the rbxrt side:
 Speed is the limit: every ARM64 instruction has to be translated, so it is far
 slower than the PC version and too slow for games.
 
+## Videos in Unity games
+
+Unity's video player uses the NDK's `AMediaExtractor` and `AMediaCodec` and
+gets the pictures through a Java `SurfaceTexture`. unityrt answers all three:
+
+- `mediaplay.go`: extractor and codec on the PC's FFmpeg (`ffmpeg.go`), loaded
+  when the first video opens. Versions 4.4 to 9 differ in a few struct offsets,
+  measured from their headers.
+- `videosurface.go`: a decoded picture is converted to RGBA and loaded into an
+  ordinary texture; an EGLImage makes the game's external texture show it.
+
+Unity's own player in LAC's engine (Unity 6, ARM64) plays H.264 with AAC up to
+1920x1080 in time, with sound and looping, and shows WebM (VP8; its Vorbis sound
+is covered by `TestPlayWebM` only). LAC has no videos of its own:
+`UNITYRT_PLAY_VIDEO=600:/path/clip.mp4` plays one in any il2cpp game that still
+has the video module. An x86_64 game was not at hand; its entry points are
+covered by `TestPlayAsGame`. Decoding is done by the processor.
+
 ## Known open issues
 
 - At start-up the Lua app briefly assumes a signed-in user, gets 401 from
@@ -400,5 +419,5 @@ slower than the PC version and too slow for games.
   after it now hangs the process: it stops the world, which needs the preemption
   signals that are off.
 - The microphone is not supported (input streams are refused).
-- No hardware video decoding: `AMediaCodec` reports no codec, as a device
+- Roblox gets no video codec: `AMediaCodec` reports none there, as a device
   without one does.

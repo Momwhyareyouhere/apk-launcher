@@ -495,7 +495,7 @@ func jniEnvFn(id, env, a1, a2, a3, a4, a5 uintptr) uintptr {
 		}
 		jniSetStaticFieldValue(a1, a2, a3)
 		return 0
-	case id >= 171 && id <= 214: // array access and creation
+	case id >= 171 && id <= 214, id == jniArrGetCritical, id == jniArrReleaseCritical: // array access and creation
 		// NOTE: the range must start at 171 (GetArrayLength). The string
 		// functions live at 163..170 and have real handlers below; an earlier
 		// 164 lower bound shadowed them, so GetStringUTFChars (169) silently

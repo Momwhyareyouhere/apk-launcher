@@ -472,6 +472,7 @@ func goANativeWindowFromSurface(env, surface uintptr) uintptr {
 		h:      gfx.height,
 		format: windowFormatRGBA8888,
 	}
+	bindVideoWindow(p, surface)
 	if debugGFX {
 		fmt.Fprintf(os.Stderr, "rbxrt: gfx: ANativeWindow_fromSurface(surface=%#x) -> %#x\n",
 			surface, p)

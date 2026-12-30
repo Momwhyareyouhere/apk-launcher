@@ -26,6 +26,8 @@ const (
 	jniArrReleaseByteElements = 192
 	jniArrGetByteRegion       = 200
 	jniArrSetByteRegion       = 208
+	jniArrGetCritical         = 222 // Get and ReleasePrimitiveArrayCritical
+	jniArrReleaseCritical     = 223
 )
 
 var jniArrays = struct {
@@ -163,7 +165,7 @@ func jniArrayFn(id, a1, a2, a3, a4 uintptr) uintptr {
 			size := primSizes[id-175]
 			return newPrimArray(make([]byte, int(int32(a1))*size), size)
 		}
-	case 183, jniArrGetByteElements, 185, 186, 187, 188, 189, 190:
+	case 183, jniArrGetByteElements, 185, 186, 187, 188, 189, 190, jniArrGetCritical:
 		if b, ok := byteArray(a1); ok {
 			if a2 != 0 {
 				st8(a2, 0) // isCopy = JNI_FALSE
@@ -173,7 +175,7 @@ func jniArrayFn(id, a1, a2, a3, a4 uintptr) uintptr {
 			}
 			return uintptr(unsafe.Pointer(&b[0]))
 		}
-	case 191, jniArrReleaseByteElements, 193, 194, 195, 196, 197, 198:
+	case 191, jniArrReleaseByteElements, 193, 194, 195, 196, 197, 198, jniArrReleaseCritical:
 		return 0
 	case 199, jniArrGetByteRegion, 201, 202, 203, 204, 205, 206,
 		207, jniArrSetByteRegion, 209, 210, 211, 212, 213, 214: // (array, start, len, buf)

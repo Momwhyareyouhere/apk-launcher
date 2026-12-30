@@ -11,6 +11,7 @@ package hostabi
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"runtime"
 	"unsafe"
 
@@ -22,6 +23,7 @@ var arm64Overrides = map[string]any{
 	"stat":       func(path, buf uintptr) int { return arm64StatVia(buf, func(x uintptr) int { return goStat(path, x) }) },
 	"lstat":      func(path, buf uintptr) int { return arm64StatVia(buf, func(x uintptr) int { return goLstat(path, x) }) },
 	"fstat":      func(fd, buf uintptr) int { return arm64StatVia(buf, func(x uintptr) int { return goFstat(fd, x) }) },
+	"nextafter":  math.Nextafter,
 	"epoll_ctl":  arm64EpollCtl,
 	"epoll_wait": arm64EpollWait,
 	"epoll_pwait": func(epfd, events, maxevents, timeout, _ uintptr) int {

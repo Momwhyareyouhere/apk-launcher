@@ -22,7 +22,7 @@ import (
 	"apk-launcher/internal/hostabi"
 )
 
-func init() { arm64Boot = bootArm64 }
+func init() { arm64Boot, emulatorSymbol = bootArm64, hostabi.Arm64Symbol }
 
 func bootArm64(libDir string, play bool, seconds int) error {
 	hostabi.SetSystemProperty("ro.product.cpu.abi", "arm64-v8a")

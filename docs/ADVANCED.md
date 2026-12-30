@@ -209,6 +209,8 @@ For finding out why a game waits, unityrt has test switches:
 | `UNITYRT_SHOT=100,600` | saves those frames as pictures, in `UNITYRT_SHOT_DIR` |
 | `UNITYRT_TAP="900:640,360;1200:900,400>300,400"` | taps, or swipes, at those frames |
 | `UNITYRT_NO_INPUT=1` | ignores the real mouse and keyboard |
+| `UNITYRT_PLAY_VIDEO="600:/path/clip.mp4"` | plays that video over the game from frame 600 |
+| `RBXRT_DEBUG_MEDIA=1` | prints what the video decoder does |
 | `UNITYRT_INSPECT="1500:Lobby"` | prints the C# classes matching `Lobby` and their live objects at frame 1500 (more in `cmd/unityrt/inspect.go`) |
 
 ## Building the packages

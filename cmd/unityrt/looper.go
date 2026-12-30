@@ -172,6 +172,13 @@ func seedLoopers() {
 	world.frameCancels = map[uintptr]bool{}
 	world.main = newLooper("main")
 
+	hostabi.OnVideoFrame = func(listener, texture uintptr) {
+		world.main.post(0, func() {
+			invokeProxy(listener, "android/graphics/SurfaceTexture$OnFrameAvailableListener", "onFrameAvailable",
+				"(Landroid/graphics/SurfaceTexture;)V", []uintptr{texture})
+		})
+	}
+
 	call := hostabi.SetFakeMethodCallFunc
 
 	// ---- JNIBridge: Java proxies implemented by native code

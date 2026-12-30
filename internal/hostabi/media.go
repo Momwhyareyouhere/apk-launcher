@@ -41,6 +41,9 @@ func init() {
 	reg("AMediaFormat_getInt32", goAMediaFormatGetInt32)
 	reg("AMediaFormat_getBuffer", goAMediaFormatGetBuffer)
 	reg("AMediaFormat_toString", goAMediaFormatToString)
+	reg("AMediaFormat_getInt64", goAMediaFormatGetInt64)
+	reg("AMediaFormat_getFloat", goAMediaFormatGetFloat)
+	reg("AMediaFormat_getString", goAMediaFormatGetString)
 
 	// Extractors and data sources: none can be made (no demuxer here), so a
 	// video fails to open, as on a device that cannot play its format.
@@ -55,7 +58,7 @@ func init() {
 	for _, n := range []string{"AMediaExtractor_getTrackCount", "AMediaExtractor_getTrackFormat", "AMediaExtractor_readSampleData",
 		"AMediaExtractor_getSampleTime", "AMediaExtractor_getSampleTrackIndex", "AMediaDataSource_delete",
 		"AMediaDataSource_setClose", "AMediaDataSource_setGetSize", "AMediaDataSource_setReadAt",
-		"AMediaDataSource_setUserdata", "AMediaFormat_getFloat", "AMediaFormat_getInt64", "AMediaFormat_getString",
+		"AMediaDataSource_setUserdata",
 		"AImage_deleteAsync", "AHardwareBuffer_describe", "ANativeWindow_toSurface",
 		"AChoreographer_getInstance", "AChoreographer_postFrameCallback", "AChoreographer_postFrameCallback64"} {
 		reg(n, goAMediaNull)
@@ -92,10 +95,12 @@ func init() {
 
 type mediaFormat struct {
 	ints   map[string]int32
+	longs  map[string]int64
 	floats map[string]float32
 	strs   map[string][]byte // NUL-terminated
 	bufs   map[string][]byte
-	text   []byte // the last toString result, owned by the format
+	par    uintptr // AVCodecParameters of a track's format (mediaplay.go)
+	text   []byte  // the last toString result, owned by the format
 }
 
 var mediaFormats = struct {
@@ -111,7 +116,7 @@ func mediaFormatOf(h uintptr) *mediaFormat {
 
 //go:noinline
 func goAMediaFormatNew() uintptr {
-	f := &mediaFormat{ints: map[string]int32{}, floats: map[string]float32{},
+	f := &mediaFormat{ints: map[string]int32{}, longs: map[string]int64{}, floats: map[string]float32{},
 		strs: map[string][]byte{}, bufs: map[string][]byte{}}
 	h := uintptr(unsafe.Pointer(f)) // a stable, unique, non-null handle
 	mediaFormats.Lock()
@@ -124,8 +129,12 @@ func goAMediaFormatNew() uintptr {
 func goAMediaFormatDelete(h uintptr) int {
 	mediaFormats.Lock()
 	defer mediaFormats.Unlock()
-	if _, ok := mediaFormats.m[h]; !ok {
+	f, ok := mediaFormats.m[h]
+	if !ok {
 		return amediaErrorInvalidObject
+	}
+	if f.par != 0 {
+		ffFree("avcodec_parameters_free", f.par)
 	}
 	delete(mediaFormats.m, h)
 	return amediaOK
@@ -199,6 +208,56 @@ func goAMediaFormatGetBuffer(h, name, dataOut, sizeOut uintptr) uintptr {
 	}
 	if sizeOut != 0 {
 		*(*uintptr)(unsafe.Pointer(sizeOut)) = uintptr(len(b))
+	}
+	return 1
+}
+
+func (f *mediaFormat) setString(name, v string) { f.strs[name] = append([]byte(v), 0) }
+
+//go:noinline
+func goAMediaFormatGetInt64(h, name, out uintptr) uintptr {
+	f := mediaFormatOf(h)
+	if f == nil || name == 0 {
+		return 0
+	}
+	v, ok := f.longs[cstr(name)]
+	if !ok {
+		return 0
+	}
+	if out != 0 {
+		*(*int64)(unsafe.Pointer(out)) = v
+	}
+	return 1
+}
+
+//go:noinline
+func goAMediaFormatGetFloat(h, name, out uintptr) uintptr {
+	f := mediaFormatOf(h)
+	if f == nil || name == 0 {
+		return 0
+	}
+	v, ok := f.floats[cstr(name)]
+	if !ok {
+		return 0
+	}
+	if out != 0 {
+		*(*float32)(unsafe.Pointer(out)) = v
+	}
+	return 1
+}
+
+//go:noinline
+func goAMediaFormatGetString(h, name, out uintptr) uintptr {
+	f := mediaFormatOf(h)
+	if f == nil || name == 0 {
+		return 0
+	}
+	v, ok := f.strs[cstr(name)]
+	if !ok {
+		return 0
+	}
+	if out != 0 {
+		*(*uintptr)(unsafe.Pointer(out)) = uintptr(unsafe.Pointer(&v[0]))
 	}
 	return 1
 }

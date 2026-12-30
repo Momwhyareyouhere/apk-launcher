@@ -72,7 +72,10 @@ Not every app works:
 | Simple Java apps | Some do |
 | Apps made only for phones (ARM64) | They may start, but too slowly for games |
 
-Not working yet: voice chat and camera in Roblox, and videos in Unity games.
+Videos in Unity games need FFmpeg. Most Linux systems have it, and the Flatpak
+brings its own.
+
+Not working yet: voice chat and camera in Roblox.
 
 ## Something went wrong?
 
