@@ -10,6 +10,7 @@
 # Scratch data
 /test-instance/
 /appData/
+/cache/
 # Editor/OS
 *.swp
 .DS_Store
