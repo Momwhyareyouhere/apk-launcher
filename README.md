@@ -86,6 +86,16 @@ brings its own.
 
 Not working yet: voice chat in Roblox.
 
+### Back up your progress
+
+Close the game, then choose **Save backups…** in the app's menu:
+
+- **Back up now** saves your progress. The backup stays even if you remove the app.
+- **Restore** goes back to a backup. Your progress up to then is backed up first.
+
+Don't share backups: they can hold the game's login. Roblox has no backups,
+because it keeps your progress on its own servers.
+
 ## Something went wrong?
 
 - **Roblox stops responding:** press **Stop**, then **Play**.

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -39,6 +40,9 @@ const usage = `usage: apk-launcher [<command> ...]
   set-picture <name> default|balanced      balanced draws Roblox smaller than its window:
                                            less sharp, less work for the graphics chip
   set-camera <name> on|off                 let Roblox use the webcam (off unless you allow it)
+  backup <name>                            save its progress, outside its folder (not Roblox)
+  backups <name>                           list the backups of its app
+  restore <name> <backup>|latest           go back to one; the progress so far is backed up first
   update-info <name>                       read the app's name and icon again
   clear-data <name>                        delete its data (saves, logins), keep the app
   remove <name>                            delete it with all its data
@@ -336,6 +340,66 @@ func run(args []string) error {
 			}
 		} else {
 			fmt.Printf("%s runs normally\n", in.Name)
+		}
+		return nil
+
+	case "backup":
+		if err := need(1, "<name>"); err != nil {
+			return err
+		}
+		b, err := s.Backup(rest[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s's progress is saved (%s): %s\n", rest[0], sizeText(b.Size), b.Path)
+		return nil
+
+	case "backups":
+		if err := need(1, "<name>"); err != nil {
+			return err
+		}
+		in, err := s.Get(rest[0])
+		if err != nil {
+			return err
+		}
+		list, err := s.Backups(in)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Printf("no backups yet: make one with apk-launcher backup %s\n", in.Name)
+			return nil
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(w, "BACKUP\tVERSION\tSIZE\tMADE")
+		for _, b := range list {
+			made := "by you"
+			if b.Auto {
+				made = "before a restore"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", strings.TrimSuffix(filepath.Base(b.Path), ".zip"), b.Version, sizeText(b.Size), made)
+		}
+		return w.Flush()
+
+	case "restore":
+		if err := need(2, "<name> <backup>|latest"); err != nil {
+			return err
+		}
+		in, err := s.Get(rest[0])
+		if err != nil {
+			return err
+		}
+		b, err := s.FindBackup(in, rest[1])
+		if err != nil {
+			return err
+		}
+		before, err := s.Restore(in.Name, b.Path)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s is back at %s\n", in.Name, b.Time.Local().Format("2006-01-02 15:04"))
+		if before != nil {
+			fmt.Printf("the progress before that: %s\n", before.Path)
 		}
 		return nil
 

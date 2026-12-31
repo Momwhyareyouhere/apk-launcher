@@ -240,6 +240,7 @@ func (g *gui) menu(in *launcher.Instance) *fyne.Menu {
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Clone…", func() { g.clone(in) }),
 		fyne.NewMenuItem("Rename…", func() { g.rename(in) }),
+		g.backupsItem(in),
 		fyne.NewMenuItem("Clear data…", func() { g.clearData(in) }),
 		g.arm64Item(in),
 		g.drawSizeItem(in),
@@ -615,7 +616,7 @@ func (g *gui) rename(in *launcher.Instance) {
 
 func (g *gui) clearData(in *launcher.Instance) {
 	dialog.ShowConfirm("Clear the data of "+in.Name+"?",
-		"This deletes "+in.Name+"'s saves, logins and settings.\nThe app stays: its next start is like the first one after installing it.",
+		"This deletes "+in.Name+"'s saves, logins and settings.\nThe app stays: its next start is like the first one after installing it."+keptBackups(in),
 		func(ok bool) {
 			if !ok {
 				return
@@ -630,7 +631,7 @@ func (g *gui) clearData(in *launcher.Instance) {
 
 func (g *gui) remove(in *launcher.Instance) {
 	dialog.ShowConfirm("Remove "+in.Name+"?",
-		"This deletes "+in.Name+" with all its data (saves, logins).\nThe APK file you added stays where it is.",
+		"This deletes "+in.Name+" with all its data (saves, logins).\nThe APK file you added stays where it is."+keptBackups(in),
 		func(ok bool) {
 			if !ok {
 				return

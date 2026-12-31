@@ -44,6 +44,9 @@ go build -o apk-launcher ./cmd/apk-launcher
 ./apk-launcher clone roblox roblox-alt          # a copy with its own data
 ./apk-launcher stop vector
 ./apk-launcher log vector                       # the output of its last run
+./apk-launcher backup vector                    # save its progress (not for Roblox)
+./apk-launcher backups vector                   # list the backups
+./apk-launcher restore vector latest            # go back to one, by name or the latest
 ./apk-launcher clear-data vector                # delete its saves and logins, keep the app
 ./apk-launcher import roblox.apk ~/rbxrt-instance   # add an app with an old runner folder's data
 ./apk-launcher update-info vector               # read the app's name and icon again
@@ -59,6 +62,9 @@ Fyne's graphics library and takes a few minutes; later builds are quick.
 versions after 2.748, so the PC version can be older than the phone one.
 
 ## Where things are stored
+
+Backups are zip files in `~/.local/share/apk-launcher/backups/<package>`. They leave
+out `lib/`, `cache/` and `external/il2cpp/`, which the next start makes again.
 
 Instances live in `~/.local/share/apk-launcher/instances/<name>` (`app/` the
 APK, `data/` the app's files, `logs/`). The APK is hard-linked when it is on
