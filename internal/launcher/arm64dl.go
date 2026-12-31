@@ -40,8 +40,9 @@ var arm64OptionalPrograms = []string{"unityrt-arm64", "DEXVM_VERSION"}
 
 // the GitHub API's answer for a release (the parts used)
 type ghRelease struct {
-	TagName string `json:"tag_name"`
-	Assets  []struct {
+	TagName   string    `json:"tag_name"`
+	Published time.Time `json:"published_at"`
+	Assets    []struct {
 		Name string `json:"name"`
 		URL  string `json:"browser_download_url"`
 		Size int64  `json:"size"`
@@ -175,6 +176,14 @@ func (s *Store) Arm64Download(w io.Writer) error {
 		}
 	}
 
+	// INFO's time decides whether this or the package's is used (packageNewer):
+	// the release's, since GitHub can answer with one older than the package.
+	if !rel.Published.IsZero() {
+		if err := os.Chtimes(filepath.Join(fresh, "INFO"), rel.Published, rel.Published); err != nil {
+			return err
+		}
+	}
+
 	fmt.Fprintf(w, "\n== replacing the old version\n")
 	old := bin + ".old"
 	os.RemoveAll(old)
@@ -194,6 +203,9 @@ func (s *Store) Arm64Download(w io.Writer) error {
 	os.RemoveAll(filepath.Join(base, "src"))
 	st := s.Arm64Status()
 	fmt.Fprintf(w, "arm64emu %s (%s) is set up\n", st.Commit, st.Date)
+	if bundled("rbxrt-arm64") != "" && packageNewer(s.Root) {
+		fmt.Fprintf(w, "this launcher brings a newer one than the download: it uses its own\n")
+	}
 	return nil
 }
 

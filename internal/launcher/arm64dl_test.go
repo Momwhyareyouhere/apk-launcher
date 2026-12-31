@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testTarball(t *testing.T, files map[string]string) []byte {
@@ -37,7 +38,7 @@ func fakeReleases(t *testing.T, tarball []byte, sum string) *httptest.Server {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/latest":
-			fmt.Fprintf(w, `{"tag_name":"build-abc1234","assets":[
+			fmt.Fprintf(w, `{"tag_name":"build-abc1234","published_at":"2026-12-10T12:00:00Z","assets":[
 				{"name":%q,"browser_download_url":"%s/programs","size":%d},
 				{"name":%q,"browser_download_url":"%s/sum","size":64}]}`,
 				Arm64Asset, srv.URL, len(tarball), Arm64Asset+".sha256", srv.URL)
@@ -92,5 +93,37 @@ func TestArm64Download(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.Arm64Dir(), "bin.new")); err == nil {
 		t.Fatal("a failed update left bin.new behind")
+	}
+}
+
+// GitHub can answer with a release older than the package (its answers are
+// cached for a while): the package's emulator stays in use.
+func TestArm64DownloadOlderThanPackage(t *testing.T) {
+	s, _ := testStore(t)
+	tarball := testTarball(t, map[string]string{
+		"rbxrt-arm64": "old", "dexvm": "old", "framework.dex": "dex", "INFO": "abc1234\n2026-12-10\ntext\n",
+	})
+	h := sha256.Sum256(tarball)
+	fakeReleases(t, tarball, hex.EncodeToString(h[:]))
+	pkg, old := t.TempDir(), runtimeDir
+	runtimeDir = pkg
+	defer func() { runtimeDir = old }()
+	os.WriteFile(filepath.Join(pkg, "rbxrt-arm64"), nil, 0o755)
+	published := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC).Unix()
+	for _, c := range []struct {
+		built int64
+		own   bool
+	}{{published + 60, false}, {published - 60, true}} {
+		os.WriteFile(filepath.Join(pkg, "VERSION"), []byte(fmt.Sprintf("a-b-c-%d\n", c.built)), 0o644)
+		var out bytes.Buffer
+		if err := s.Arm64Download(&out); err != nil {
+			t.Fatal(err)
+		}
+		if own := filepath.Dir(arm64Program(s.Root, "rbxrt-arm64")) != pkg; own != c.own {
+			t.Errorf("package built at %+d s: the download is used: %v", c.built-published, own)
+		}
+		if said := strings.Contains(out.String(), "it uses its own"); said == c.own {
+			t.Errorf("wrong message:\n%s", out.String())
+		}
 	}
 }
