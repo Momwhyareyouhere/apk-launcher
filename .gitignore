@@ -9,6 +9,7 @@
 
 # Scratch data
 /test-instance/
+/appData/
 # Editor/OS
 *.swp
 .DS_Store
