@@ -11,11 +11,12 @@ import (
 
 // Swipes from the keyboard: a game that is played only by swiping (Subway
 // Surfers) gets the arrow keys or WASD as short swipes in the middle of the
-// screen, and the space bar as a double tap. In a game that is also steered by
+// screen, and the space bar as a double tap (one in Crossy Road). In a game that is also steered by
 // tilting the phone (Temple Run), A and D tilt it instead.
 
 var (
 	keySwipes   bool          // this game wants them
+	spaceTaps   = 2           // how many taps the space bar is
 	keyTilt     bool          // and tilting
 	tiltTo      float64       // where the keys or the stick tilt the phone: -1 left, 1 right
 	tiltNow     float64       // where it is
@@ -65,8 +66,9 @@ func queueKeySwipe(code int, down bool) bool {
 	w, h := hostabi.WindowSize()
 	x, y, d := float32(w)/2, float32(h)/2, float32(min(w, h))/4
 	if code == keySpace {
-		queuedTaps = append(queuedTaps, scriptedTap{x: x, y: y, x2: x, y2: y, steps: 1},
-			scriptedTap{frame: 3, x: x, y: y, x2: x, y2: y, steps: 1})
+		for i := range spaceTaps {
+			queuedTaps = append(queuedTaps, scriptedTap{frame: 3 * i, x: x, y: y, x2: x, y2: y, steps: 1})
+		}
 		return true
 	}
 	queuedTaps = append(queuedTaps, scriptedTap{x: x, y: y, x2: x + dx*d, y2: y + dy*d, steps: 3})

@@ -18,6 +18,9 @@ import (
 // those classes with their values, following references UNITYRT_INSPECT_DEPTH
 // (default 2) deep; -1 prints the classes alone, all of them. It only reads; it uses libil2cpp.so's exported functions.
 
+// true: done, false: the game's code is not loaded yet
+var traceCalls func() bool // UNITYRT_TRACE_CALLS, in the ARM64 mode (tracecalls.go)
+
 type inspector struct {
 	frame  int
 	re     *regexp.Regexp

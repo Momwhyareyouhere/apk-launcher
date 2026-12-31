@@ -404,6 +404,9 @@ func arm64Callback(cpu *arm64emu.Regs, id int64) {
 
 	x := func(i int) uintptr { return uintptr(cpu.X[i]) }
 	switch {
+	case id >= arm64HookBase:
+		arm64Hooks[id-arm64HookBase](&cpu.X, uintptr(cpu.SP))
+		return
 	case id >= arm64RawBase:
 		arm64Raw[arm64RawNames[id-arm64RawBase]](cpu)
 		return

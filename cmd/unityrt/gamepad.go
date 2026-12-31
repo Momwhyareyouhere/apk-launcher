@@ -194,13 +194,24 @@ func seedPads() {
 
 	// the system service that tells when a controller comes or goes
 	manager := hostabi.NewFakeObject(inputManagerClass)
+	appContext := hostabi.NewFakeObject("android/content/Context")
+	const pm, um = "android/os/PowerManager", "android/app/UiModeManager"
+	powerManager, uiMode := hostabi.NewFakeObject(pm), hostabi.NewFakeObject(um)
+	hostabi.SetFakeMethodResult(pm, "isPowerSaveMode", 0)
+	hostabi.SetFakeMethodResult(pm, "isInteractive", 1)
+	hostabi.SetFakeMethodResult(um, "getCurrentModeType", 1) // UI_MODE_TYPE_NORMAL: no television
 	for _, c := range []string{"android/content/Context", "android/app/Activity", "com/unity3d/player/UnityPlayerActivity", "com/unity3d/player/UnityPlayerGameActivity"} {
+		hostabi.SetFakeMethodResult(c, "getApplicationContext", appContext)
 		call(c, "getSystemService", func(_ uintptr, _ string, a [3]uintptr) uintptr {
 			switch s, _ := hostabi.JavaStringValue(a[0]); s {
 			case "input":
 				return manager
 			case "activity":
 				return activityManager()
+			case "power":
+				return powerManager
+			case "uimode":
+				return uiMode
 			}
 			return 0
 		})

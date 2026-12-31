@@ -121,6 +121,8 @@ func run(args []string) error {
 		switch apkPackage(apkPath) {
 		case "com.kiloo.subwaysurf":
 			keySwipes = true
+		case "com.yodo1.crossyroad":
+			keySwipes, spaceTaps = true, 1
 		case "com.imangi.templerun2", "com.imangi.templerun":
 			keySwipes, keyTilt = true, true
 			hostabi.UseTilt()
@@ -132,6 +134,7 @@ func run(args []string) error {
 		if name := resources(apkPath).StringNamed("app_name"); name != "" {
 			soundName = name
 		}
+		hostabi.SoundName = soundName
 		seedFMOD()
 		seedLoopers()
 		hostabi.SeedShots("unityrt")
@@ -143,7 +146,7 @@ func run(args []string) error {
 		seedReflection(device)
 		seedNekki(device)
 		seedSybo(dir)
-		seedGoogle()
+		seedGoogle(libDir)
 		seedPackageManager(apkPath)
 		seedLocale()
 		seedCSharpProxies()
@@ -153,6 +156,7 @@ func run(args []string) error {
 		seedServices()
 		seedFirebase(apkPath)
 		seedImangi(dir, apkPath)
+		seedCrossy(dir)
 		seedPrefs(dir, apkPackage(apkPath))
 		// il2cpp's garbage collector pauses every thread with a signal before
 		// it collects. In the ARM64 mode the emulator delivers those
@@ -500,6 +504,9 @@ func playUnity(seconds int) error {
 	start := time.Now()
 	frames := 0
 	for seconds == 0 || time.Since(start) < time.Duration(seconds)*time.Second {
+		if traceCalls != nil && traceCalls() {
+			traceCalls = nil
+		}
 		pumpInput(injectEvent)
 		taps = append(taps, controlTaps(frames)...)
 		tiltFrame()

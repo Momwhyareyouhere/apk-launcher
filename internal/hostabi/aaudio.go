@@ -608,7 +608,7 @@ func pulseOpen(s *aaudioStream) (uintptr, error) {
 		minreq: burstBytes, fragsize: ^uint32(0)}
 	var perr int32
 	pa := callHostC(pulse.newFn, &[9]uintptr{
-		0, CString("Roblox (rbxrt)"), 1, 0, CString("Game audio"), // PA_STREAM_PLAYBACK
+		0, CString(SoundName), 1, 0, CString("Game audio"), // PA_STREAM_PLAYBACK
 		uintptr(unsafe.Pointer(spec)), 0, uintptr(unsafe.Pointer(attr)), uintptr(unsafe.Pointer(&perr))})
 	runtime.KeepAlive(spec)
 	runtime.KeepAlive(attr)
@@ -676,3 +676,6 @@ func sampleBytes(s *aaudioStream) int {
 	}
 	return 4
 }
+
+// SoundName is what the desktop's volume control calls the app.
+var SoundName = "Roblox (rbxrt)"

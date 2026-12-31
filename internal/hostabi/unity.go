@@ -122,6 +122,14 @@ func init() {
 		"lseek64":           goLseek,
 		"statfs":            goStatfs,
 		"statfs64":          goStatfs,
+		"umask":             goUmask,
+		"__umask_chk":       goUmask,
+		"__memchr_chk":      goMemchr, // the buffer's size comes last
+		"__pread64_chk":     goPread,
+		"inotify_init":      goInotifyInit,
+		"inotify_init1":     goInotifyInit1,
+		"inotify_add_watch": goInotifyAddWatch,
+		"inotify_rm_watch":  goInotifyRmWatch,
 		"dup":               goDup,
 		"dup2":              goDup2,
 		"link":              goLink,
@@ -200,6 +208,25 @@ func goFlock(fd, op uintptr) int { return sysErr(rawSysNoEnter(73, fd, op, 0)) }
 
 // statfs: bionic's struct statfs on x86-64 is the kernel's
 //
+//go:noinline
+func goUmask(mask uint32) int { return int(rawSysNoEnter(95, uintptr(mask&0o777), 0, 0)) }
+
+// inotify: Firebase's messages watch a file with it.
+//
+//go:noinline
+func goInotifyInit() int { return sysErr(rawSysNoEnter(294, 0, 0, 0)) }
+
+//go:noinline
+func goInotifyInit1(flags uintptr) int { return sysErr(rawSysNoEnter(294, flags, 0, 0)) }
+
+//go:noinline
+func goInotifyAddWatch(fd, path, mask uintptr) int {
+	return sysErr(rawSysNoEnter(254, fd, path, mask))
+}
+
+//go:noinline
+func goInotifyRmWatch(fd, wd uintptr) int { return sysErr(rawSysNoEnter(255, fd, wd, 0)) }
+
 //go:noinline
 func goStatfs(path, buf uintptr) int { return sysErr(rawSysNoEnter(137, path, buf, 0)) }
 

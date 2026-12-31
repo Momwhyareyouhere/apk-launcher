@@ -34,3 +34,18 @@ func TestPadAxis(t *testing.T) {
 		}
 	}
 }
+
+// The space bar is two taps, or as many as the game wants (Crossy Road: one).
+func TestSpaceTaps(t *testing.T) {
+	saved := spaceTaps
+	defer func() { spaceTaps = saved }()
+	for _, n := range []int{2, 1} {
+		queuedTaps, fingerFree, spaceTaps = nil, 0, n
+		queueKeySwipe(keySpace, true)
+		queueKeySwipe(keySpace, true) // held down: the key repeats
+		queueKeySwipe(keySpace, false)
+		if taps := controlTaps(100); len(taps) != n {
+			t.Errorf("%d taps, want %d", len(taps), n)
+		}
+	}
+}

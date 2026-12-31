@@ -74,6 +74,7 @@ func seedJava(dir, libDir, apk, pkg string) {
 			fmt.Fprintf(os.Stderr, "unityrt: System.load(%s): %v\n", path, err)
 		} else {
 			fmt.Fprintf(os.Stderr, "unityrt: System.load(%s)\n", filepath.Base(path))
+			return 1
 		}
 		return 0
 	}
@@ -85,10 +86,14 @@ func seedJava(dir, libDir, apk, pkg string) {
 		path, _ := hostabi.JavaStringValue(a[0])
 		return load(path)
 	})
-	// Google Play services: 1 is SERVICE_MISSING, as on a phone without them
-	hostabi.SetFakeMethodResult("com/google/android/gms/common/GoogleApiAvailability", "getInstance",
-		hostabi.NewFakeObject("com/google/android/gms/common/GoogleApiAvailability"))
-	hostabi.SetFakeMethodResult("com/google/android/gms/common/GoogleApiAvailability", "isGooglePlayServicesAvailable", 1)
+	// Unity 6 loads C#'s plugins with a method of its own, which says whether it worked
+	hostabi.SetFakeMethodCallFunc("com/unity3d/player/UnityPlayer", "loadLibrary", func(_ uintptr, _ string, a [3]uintptr) uintptr {
+		path, _ := hostabi.JavaStringValue(a[0])
+		if !strings.Contains(path, "/") {
+			path = filepath.Join(libDir, "lib"+strings.TrimSuffix(strings.TrimPrefix(path, "lib"), ".so")+".so")
+		}
+		return load(path)
+	})
 
 	info := hostabi.NewFakeObject("android/content/pm/ApplicationInfo")
 	hostabi.SetFakeField("android/content/pm/ApplicationInfo", "nativeLibraryDir", str(libDir))
@@ -116,6 +121,7 @@ func seedJava(dir, libDir, apk, pkg string) {
 		"ACTIVITY_SERVICE": "activity", "INPUT_METHOD_SERVICE": "input_method",
 		"VIBRATOR_SERVICE": "vibrator", "CONNECTIVITY_SERVICE": "connectivity",
 		"SENSOR_SERVICE": "sensor", "POWER_SERVICE": "power", "LOCATION_SERVICE": "location",
+		"UI_MODE_SERVICE": "uimode",
 	} {
 		hostabi.SetFakeField("android/content/Context", field, str(v))
 	}
@@ -191,12 +197,18 @@ func seedNekki(device uint64) {
 
 // seedGoogle: Google Play Services are not on this PC. GoogleApiAvailability
 // says so (SERVICE_MISSING), as on a phone without Google, which games handle.
-func seedGoogle() {
+func seedGoogle(libDir string) {
 	const gaa = "com/google/android/gms/common/GoogleApiAvailability"
 	inst := hostabi.NewFakeObject(gaa)
 	call := hostabi.SetFakeMethodCallFunc
 	call(gaa, "getInstance", func(uintptr, string, [3]uintptr) uintptr { return inst })
-	call(gaa, "isGooglePlayServicesAvailable", func(uintptr, string, [3]uintptr) uintptr { return 1 })
+	missing := uintptr(1) // SERVICE_MISSING
+	if _, err := os.Stat(filepath.Join(libDir, "libFirebaseCppMessaging.so")); err == nil {
+		// Firebase's messages do not start without them, and a game that has
+		// that part may not start then either (Crossy Road)
+		missing = 0 // SUCCESS
+	}
+	call(gaa, "isGooglePlayServicesAvailable", func(uintptr, string, [3]uintptr) uintptr { return missing })
 	call(gaa, "isUserResolvableError", func(uintptr, string, [3]uintptr) uintptr { return 0 })
 	hostabi.SetFakeField("com/google/android/gms/common/ConnectionResult", "SUCCESS", 0)
 	hostabi.SetFakeField("com/google/android/gms/common/ConnectionResult", "SERVICE_MISSING", 1)

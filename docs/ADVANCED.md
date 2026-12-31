@@ -207,6 +207,7 @@ your finger (drag to swipe), and Escape is the Back button. Games made for an up
 window. In Subway Surfers the arrow keys (or WASD) swipe too, and Space is the
 double tap for the hoverboard. In Temple Run 2 A and D (or the left stick) tilt
 the phone instead: the game gets an accelerometer (`internal/hostabi/tilt.go`).
+In Crossy Road Space is a single tap.
 Controllers (`internal/gamepad`) are read from
 `/dev/input`; the Flatpak has the permission `--device=input` for them, which
 also lets it read the other input devices your user may read. Unity games ask the
@@ -220,6 +221,7 @@ For finding out why a game waits, unityrt has test switches:
 |---|---|
 | `UNITYRT_SHOT=100,600` | saves those frames as pictures, in `UNITYRT_SHOT_DIR` |
 | `UNITYRT_TAP="900:640,360;1200:900,400>300,400"` | taps, or swipes, at those frames |
+| `UNITYRT_TRACE_CALLS=throw,0x201b74:1` | ARM64 mode, il2cpp games: prints every C# exception, also those the game hides, and every call of the function at that offset from `il2cpp_init` (as `inspect` prints them), here with the text in argument 1 |
 | `UNITYRT_CONTROL=/path/file` | steers a running game: write lines such as `270,600` (tap), `270,600>270,350` (swipe), `shot /path/a.png` or `inspect Lobby` into that file |
 | `UNITYRT_NO_INPUT=1` | ignores the real mouse, keyboard and controller |
 | `GAMEPAD_AWAKE=300` | how many seconds after the controller was last used the screen may turn off again (Roblox too) |
