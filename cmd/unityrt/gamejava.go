@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"apk-launcher/internal/hostabi"
@@ -92,16 +93,35 @@ func seedSybo(dir string) {
 }
 
 // availableMemory is the PC's, in bytes.
-func availableMemory() uintptr {
+func availableMemory() uintptr { return systemMemory("MemAvailable") }
+
+// systemMemory reads one line of /proc/meminfo, in bytes.
+func systemMemory(name string) uintptr {
 	b, _ := os.ReadFile("/proc/meminfo")
 	for _, line := range strings.Split(string(b), "\n") {
 		var kb uintptr
-		if n, _ := fmt.Sscanf(line, "MemAvailable: %d kB", &kb); n == 1 {
+		if n, _ := fmt.Sscanf(line, name+": %d kB", &kb); n == 1 {
 			return kb << 10
 		}
 	}
 	return 1 << 30
 }
+
+// activityManager is Android's service that tells an app about the memory.
+var activityManager = sync.OnceValue(func() uintptr {
+	const am = "android/app/ActivityManager"
+	hostabi.SetFakeMethodCallFunc(am, "getMemoryInfo", func(_ uintptr, _ string, a [3]uintptr) uintptr {
+		for field, v := range map[string]uintptr{"availMem": availableMemory(), "totalMem": systemMemory("MemTotal"),
+			"threshold": 100 << 20, "lowMemory": 0} {
+			hostabi.SetObjectField(a[0], field, v)
+		}
+		return 0
+	})
+	hostabi.SetFakeMethodResult(am, "isLowRamDevice", 0)
+	hostabi.SetFakeMethodResult(am, "getMemoryClass", 256) // MB
+	hostabi.SetFakeMethodResult(am, "getLargeMemoryClass", 512)
+	return hostabi.NewFakeObject(am)
+})
 
 // chooseWindow gives a game for an upright phone an upright window, unless a
 // size is asked for.

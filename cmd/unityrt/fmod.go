@@ -80,7 +80,7 @@ func fmodThread(device uintptr) {
 	if buf == 0 {
 		return
 	}
-	out, err := hostabi.OpenPCM16("Vector (unityrt)", rate, channels, size*info(fmodBlockCount))
+	out, err := hostabi.OpenPCM16(soundName, rate, channels, size*info(fmodBlockCount))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "unityrt: fmod: no sound: %v (the game runs silent)\n", err)
 	}
@@ -100,3 +100,6 @@ func fmodThread(device uintptr) {
 func sleepBlock(rate, frames int) {
 	time.Sleep(time.Duration(frames) * time.Second / time.Duration(rate))
 }
+
+// soundName is what the desktop's volume control calls the game.
+var soundName = "Unity game (unityrt)"

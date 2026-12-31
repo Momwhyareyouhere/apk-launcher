@@ -118,10 +118,19 @@ func run(args []string) error {
 		libDir, _ = filepath.Abs(libDir)
 		hostabi.SetWindowName(apkPackage(apkPath), "unityrt")
 		chooseWindow(apkPath)
-		keySwipes = apkPackage(apkPath) == "com.kiloo.subwaysurf"
+		switch apkPackage(apkPath) {
+		case "com.kiloo.subwaysurf":
+			keySwipes = true
+		case "com.imangi.templerun2", "com.imangi.templerun":
+			keySwipes, keyTilt = true, true
+			hostabi.UseTilt()
+		}
 		seedJava(dir, libDir, apkPath, apkPackage(apkPath))
 		if err := seedJavaIO(apkPath); err != nil {
 			return err
+		}
+		if name := resources(apkPath).StringNamed("app_name"); name != "" {
+			soundName = name
 		}
 		seedFMOD()
 		seedLoopers()
@@ -142,6 +151,8 @@ func run(args []string) error {
 		seedInputDevices()
 		seedTLS()
 		seedServices()
+		seedFirebase(apkPath)
+		seedImangi(dir, apkPath)
 		seedPrefs(dir, apkPackage(apkPath))
 		// il2cpp's garbage collector pauses every thread with a signal before
 		// it collects. In the ARM64 mode the emulator delivers those
@@ -491,6 +502,7 @@ func playUnity(seconds int) error {
 	for seconds == 0 || time.Since(start) < time.Duration(seconds)*time.Second {
 		pumpInput(injectEvent)
 		taps = append(taps, controlTaps(frames)...)
+		tiltFrame()
 		scriptedInput(taps, frames, injectEvent)
 		inspect.run(frames)
 		video.run(frames)

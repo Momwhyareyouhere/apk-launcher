@@ -2,7 +2,7 @@
 
 What works, what came when, and what is still open. The technical notes on how
 each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
-31 December 2026, version 0.1.20.
+31 December 2026, version 0.1.21.
 
 ## Where it stands
 
@@ -32,7 +32,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 **Unity games**
 
 - [x] Graphics, touch, sound and saved settings; Vector is playable
-- [x] Subway Surfers is playable, in the ARM64 emulator
+- [x] Subway Surfers and Temple Run 2 are playable, in the ARM64 emulator
 - [x] Game controllers; in Subway Surfers they swipe. No rumble
 - [x] Backups of a game's progress, made and restored in the launcher
 - [~] Other games with only ARM libraries: LAC shows its first screen
@@ -52,6 +52,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 |---|---|---|
 | 0.1.18 | 30 Dec | Game controllers, and the laptop stays awake while one is used |
 | 0.1.19 | 30 Dec | Camera in Roblox: the avatar's face copies yours |
+| 0.1.21 | 31 Dec | Temple Run 2 playable; leaning with keys or a stick |
 | 0.1.20 | 31 Dec | Backups of a game's progress |
 | 0.1.17 | 30 Dec | Memory no longer grows while playing Subway Surfers |
 | 0.1.16 | 30 Dec | Subway Surfers playable; a much faster ARM64 emulator; add apps from any folder |
@@ -443,6 +444,24 @@ Its Android app has ARM libraries only, so it runs in arm64emu. What it took:
 
 Parts that need Google Play or Firebase (cloud saves, purchases) get no
 service here; they were not tested.
+
+## Temple Run 2
+
+Version 1.138.0, which has ARM64 libraries; the newest one on APKPure has only
+32-bit ones, which cannot run here. It runs at 60 pictures a second. What it took:
+
+- **Firebase** (`firebase.go`): it starts with the app's own settings, and its
+  tasks answer as on a phone without Google's services. Remote settings keep
+  the defaults the game brings.
+- **The maker's own Java classes** (`imangi.go`): folders, language, sign-in
+  and the reader of its settings tables.
+- **Builders of Google's libraries** (`libraryBuilder`): the consent screen
+  waited for ever because the shop's builder gave nothing.
+- **How much memory the PC has** (`gamejava.go`), which the game checks.
+- **Tilting** (`tilt.go`): an accelerometer moved by A and D or the left stick.
+
+Purchases, ads and cloud saves get no service. The game's server refuses one
+extra character ("403 Forbidden"); the runs work without it.
 
 ## Known open issues
 

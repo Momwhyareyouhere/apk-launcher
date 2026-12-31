@@ -196,8 +196,11 @@ func seedPads() {
 	manager := hostabi.NewFakeObject(inputManagerClass)
 	for _, c := range []string{"android/content/Context", "android/app/Activity", "com/unity3d/player/UnityPlayerActivity", "com/unity3d/player/UnityPlayerGameActivity"} {
 		call(c, "getSystemService", func(_ uintptr, _ string, a [3]uintptr) uintptr {
-			if s, _ := hostabi.JavaStringValue(a[0]); s == "input" {
+			switch s, _ := hostabi.JavaStringValue(a[0]); s {
+			case "input":
 				return manager
+			case "activity":
+				return activityManager()
 			}
 			return 0
 		})
@@ -339,7 +342,8 @@ func injectKey(inject func(event uintptr), k keyEv) {
 	inject(obj)
 }
 
-// padSwipes plays a swiping game: the D-pad and either stick swipe, A is the
+// padSwipes plays a swiping game: the D-pad and either stick swipe (in a game
+// with tilting only the right stick; the left one tilts), A is the
 // space bar's double tap, B and Start are Android's Back.
 func padSwipes(e gamepad.Event, inject func(event uintptr)) {
 	if e.Kind == gamepad.Button {
@@ -353,6 +357,13 @@ func padSwipes(e gamepad.Event, inject func(event uintptr)) {
 	}
 	a := &e.Axes
 	sx, sy := a[gamepad.LeftX], a[gamepad.LeftY]
+	if keyTilt { // the left stick tilts the phone
+		tiltTo = 0
+		if sx < -0.15 || sx > 0.15 {
+			tiltTo = float64(sx)
+		}
+		sx, sy = 0, 0
+	}
 	if rx, ry := a[gamepad.RightX], a[gamepad.RightY]; rx*rx+ry*ry > sx*sx+sy*sy {
 		sx, sy = rx, ry
 	}

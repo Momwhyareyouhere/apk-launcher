@@ -146,6 +146,9 @@ func Inspect(p string) (*AppInfo, error) {
 		info.Runner = RunnerUnityrt
 		if !unity["x86_64"] {
 			info.Note = unityArm64Note
+			if !unity["arm64-v8a"] {
+				info.Note = unity32BitNote
+			}
 		}
 	default:
 		info.Runner = RunnerDexvm
@@ -183,9 +186,11 @@ func readEntry(z *zip.Reader, name string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r, 64<<20))
 }
 
-// unityArm64Note is the note of a Unity game with only ARM libraries;
+// unityArm64Note is the note of a Unity game with ARM64 but no x86_64
+// libraries, unity32BitNote of one with only 32-bit libraries;
 // oldUnityArm64Note the one from before unityrt had the ARM64 mode.
 const (
 	unityArm64Note    = "no x86_64 libraries: it runs in the ARM64 mode (the emulator, more slowly)"
+	unity32BitNote    = "only 32-bit libraries: it cannot run here, look for the arm64-v8a version of this app"
 	oldUnityArm64Note = "this Unity game has no x86_64 libraries; unityrt needs them"
 )

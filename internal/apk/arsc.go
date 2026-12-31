@@ -36,7 +36,8 @@ type ResValue struct {
 
 // ResTable maps resource ids to their values in each configuration.
 type ResTable struct {
-	values map[uint32][]ResValue
+	values  map[uint32][]ResValue
+	strings map[string]uint32 // the ids of the @string resources, by name
 }
 
 // Lookup gives every value the table has for id.
@@ -52,7 +53,7 @@ func ParseResTable(b []byte) (*ResTable, error) {
 	if len(b) < 12 || binary.LittleEndian.Uint16(b) != chunkTable {
 		return nil, fmt.Errorf("arsc: not a resource table")
 	}
-	t := &ResTable{values: map[uint32][]ResValue{}}
+	t := &ResTable{values: map[uint32][]ResValue{}, strings: map[string]uint32{}}
 	var global *stringPool
 	off := int(binary.LittleEndian.Uint16(b[2:]))
 	for off+8 <= len(b) {
@@ -85,6 +86,20 @@ func (t *ResTable) parsePackage(b []byte, global *stringPool) error {
 	}
 	hdr := int(binary.LittleEndian.Uint16(b[2:]))
 	pkgID := binary.LittleEndian.Uint32(b[8:])
+	// the names of the resource types and of the resources
+	pool := func(at int) *stringPool {
+		o := int(binary.LittleEndian.Uint32(b[at:]))
+		if o < hdr || o+8 > len(b) {
+			return nil
+		}
+		size := int(binary.LittleEndian.Uint32(b[o+4:]))
+		if size < 8 || o+size > len(b) {
+			return nil
+		}
+		p, _ := parseStringPool(b[o : o+size])
+		return p
+	}
+	types, keys := pool(268), pool(276)
 	off := hdr
 	for off+8 <= len(b) {
 		typ := binary.LittleEndian.Uint16(b[off:])
@@ -93,14 +108,18 @@ func (t *ResTable) parsePackage(b []byte, global *stringPool) error {
 			return fmt.Errorf("arsc: bad chunk in package at %d", off)
 		}
 		if typ == chunkType {
-			t.parseType(b[off:off+size], pkgID, global)
+			var names *stringPool
+			if size >= 20 && types != nil && b[off+8] > 0 && types.at(uint32(b[off+8])-1) == "string" {
+				names = keys
+			}
+			t.parseType(b[off:off+size], pkgID, global, names)
 		}
 		off += size
 	}
 	return nil
 }
 
-func (t *ResTable) parseType(b []byte, pkgID uint32, global *stringPool) {
+func (t *ResTable) parseType(b []byte, pkgID uint32, global, names *stringPool) {
 	if len(b) < 20 {
 		return
 	}
@@ -129,8 +148,10 @@ func (t *ResTable) parseType(b []byte, pkgID uint32, global *stringPool) {
 		esize := int(binary.LittleEndian.Uint16(b[p:]))
 		eflags := binary.LittleEndian.Uint16(b[p+2:])
 		val := v
+		key := binary.LittleEndian.Uint32(b[p+4:])
 		switch {
 		case eflags&0x0008 != 0: // compact: the value is in the entry
+			key = uint32(esize) // such an entry has its name here
 			val.Type = uint8(eflags >> 8)
 			val.Data = binary.LittleEndian.Uint32(b[p+4:])
 		case eflags&0x0001 != 0: // complex (a style or array): not needed here
@@ -148,6 +169,9 @@ func (t *ResTable) parseType(b []byte, pkgID uint32, global *stringPool) {
 		}
 		id := pkgID<<24 | typeID<<16 | uint32(idx)
 		t.values[id] = append(t.values[id], val)
+		if names != nil {
+			t.strings[names.at(key)] = id
+		}
 	}
 	idx := hdr
 	for i := 0; i < count; i++ {
@@ -206,4 +230,16 @@ func (t *ResTable) String(id uint32) string {
 		}
 	}
 	return ""
+}
+
+// StringNamed is the text of @string/name, "" when there is none.
+func (t *ResTable) StringNamed(name string) string {
+	if t == nil {
+		return ""
+	}
+	id, ok := t.strings[name]
+	if !ok {
+		return ""
+	}
+	return t.String(id)
 }

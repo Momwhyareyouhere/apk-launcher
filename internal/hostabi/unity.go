@@ -158,19 +158,19 @@ func init() {
 		"ASensorManager_getInstance":           goASensorManagerGetInstance,
 		"ASensorManager_getInstanceForPackage": goASensorManagerGetInstance,
 		"ASensorManager_getSensorList":         goASensorManagerGetSensorList,
-		"ASensorManager_getDefaultSensor":      goReturnNull2,
+		"ASensorManager_getDefaultSensor":      goASensorManagerGetDefaultSensor,
 		"ASensorManager_createEventQueue":      goASensorManagerCreateEventQueue,
 		"ASensorManager_destroyEventQueue":     goReturnZero2,
-		"ASensorEventQueue_hasEvents":          goReturnZero1,
-		"ASensorEventQueue_getEvents":          goReturnZero3,
-		"ASensorEventQueue_enableSensor":       goReturnMinusOne2,
-		"ASensorEventQueue_disableSensor":      goReturnZero2,
-		"ASensorEventQueue_setEventRate":       goReturnMinusOne3,
-		"ASensor_getType":                      goReturnZero1,
+		"ASensorEventQueue_hasEvents":          goASensorEventQueueHasEvents,
+		"ASensorEventQueue_getEvents":          goASensorEventQueueGetEvents,
+		"ASensorEventQueue_enableSensor":       goASensorEventQueueEnable,
+		"ASensorEventQueue_disableSensor":      goASensorEventQueueDisable,
+		"ASensorEventQueue_setEventRate":       goASensorEventQueueSetRate,
+		"ASensor_getType":                      goASensorGetType,
 		"ASensor_getResolution":                goReturnZero1,
 		"ASensor_getMinDelay":                  goReturnZero1,
-		"ASensor_getName":                      goReturnNull1,
-		"ASensor_getVendor":                    goReturnNull1,
+		"ASensor_getName":                      goASensorGetName,
+		"ASensor_getVendor":                    goASensorGetVendor,
 	} {
 		if _, ok := hostFuncs[name]; !ok {
 			hostFuncs[name] = fn
@@ -377,7 +377,7 @@ func goAndroidLogVprint(prio, tag, fmtp, ap uintptr) int {
 	return 0
 }
 
-// Sensors: the PC has none. The manager and queue are distinct non-null
+// Sensors: the PC has none, but see tilt.go. The manager and queue are distinct non-null
 // handles; the sensor list is empty and every lookup finds nothing.
 var sensorHandles [2]uint64
 
@@ -394,6 +394,7 @@ func goASensorManagerGetSensorList(manager, list uintptr) int {
 
 //go:noinline
 func goASensorManagerCreateEventQueue(manager, looper, ident, callback, data uintptr) uintptr {
+	tilt.callback, tilt.data = callback, data
 	return uintptr(unsafe.Pointer(&sensorHandles[1]))
 }
 
@@ -402,21 +403,6 @@ func goReturnZero1(a uintptr) int { return 0 }
 
 //go:noinline
 func goReturnZero2(a, b uintptr) int { return 0 }
-
-//go:noinline
-func goReturnZero3(a, b, c uintptr) int { return 0 }
-
-//go:noinline
-func goReturnNull1(a uintptr) uintptr { return 0 }
-
-//go:noinline
-func goReturnNull2(a, b uintptr) uintptr { return 0 }
-
-//go:noinline
-func goReturnMinusOne2(a, b uintptr) int { return -1 }
-
-//go:noinline
-func goReturnMinusOne3(a, b, c uintptr) int { return -1 }
 
 // process_vm_readv(pid, local, n, remote, m, flags): the kernel call itself
 // (Unity reads its own memory with it, to probe addresses safely).

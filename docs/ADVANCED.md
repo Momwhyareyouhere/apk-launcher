@@ -205,7 +205,9 @@ is.
 The game's files are unpacked into `~/unityrt-instance/<package>`. The mouse is
 your finger (drag to swipe), and Escape is the Back button. Games made for an upright screen get an upright
 window. In Subway Surfers the arrow keys (or WASD) swipe too, and Space is the
-double tap for the hoverboard. Controllers (`internal/gamepad`) are read from
+double tap for the hoverboard. In Temple Run 2 A and D (or the left stick) tilt
+the phone instead: the game gets an accelerometer (`internal/hostabi/tilt.go`).
+Controllers (`internal/gamepad`) are read from
 `/dev/input`; the Flatpak has the permission `--device=input` for them, which
 also lets it read the other input devices your user may read. Unity games ask the
 Java side for a lot; when one stops early, the log names the Java class or

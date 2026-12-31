@@ -19,13 +19,14 @@ import (
 // (default 2) deep; -1 prints the classes alone, all of them. It only reads; it uses libil2cpp.so's exported functions.
 
 type inspector struct {
-	frame int
-	re    *regexp.Regexp
-	depth int
-	fn    map[string]uintptr
-	seen  map[uintptr]bool
-	lines int
-	cells []*uintptr
+	frame  int
+	re     *regexp.Regexp
+	depth  int
+	fn     map[string]uintptr
+	seen   map[uintptr]bool
+	images map[uintptr]bool // the modules of the game, once run has listed them
+	lines  int
+	cells  []*uintptr
 }
 
 const inspectMaxLines = 6000
@@ -41,7 +42,7 @@ func newInspector() *inspector {
 		fmt.Fprintln(os.Stderr, "unityrt: UNITYRT_INSPECT is <frame>:<regular expression>")
 		return nil
 	}
-	in := &inspector{frame: frame, re: re, depth: 2, fn: map[string]uintptr{}, seen: map[uintptr]bool{}}
+	in := &inspector{frame: frame, re: re, depth: 2, fn: map[string]uintptr{}, seen: map[uintptr]bool{}, images: map[uintptr]bool{}}
 	if d, err := strconv.Atoi(os.Getenv("UNITYRT_INSPECT_DEPTH")); err == nil {
 		in.depth = d
 	}
@@ -131,6 +132,7 @@ func (in *inspector) run(frame int) {
 	list := in.call("domain_get_assemblies", in.call("domain_get"), uintptr(unsafe.Pointer(count)))
 	for i := uintptr(0); i < *count; i++ {
 		image := in.call("assembly_get_image", *(*uintptr)(unsafe.Pointer(list + i*8)))
+		in.images[image] = true
 		n := in.call("image_get_class_count", image)
 		for k := uintptr(0); k < n&0xffffffff; k++ {
 			c := in.call("image_get_class", image, k)
@@ -387,6 +389,8 @@ func (in *inspector) value(t, p uintptr, name string, depth int, indent string) 
 		switch {
 		case o == 0:
 			show("null")
+		case !in.alive(o):
+			show("no object any more")
 		case kind == 0x0e:
 			show(strconv.Quote(in.text(o)))
 		case kind == 0x1d || kind == 0x14:
@@ -419,9 +423,31 @@ func (in *inspector) items(arr, n uintptr, depth int, indent string) {
 	}
 }
 
+// alive says whether o can be an object: the fields of one that is no longer
+// used, which heap finds too, can point anywhere.
+func (in *inspector) alive(o uintptr) bool {
+	var head, class [16]byte
+	return o&7 == 0 && readSelf(o, head[:]) && readSelf(*(*uintptr)(unsafe.Pointer(&head)), class[:]) &&
+		in.images[*(*uintptr)(unsafe.Pointer(&class))] // a class starts with its module
+}
+
+// readSelf copies memory of this process; false if there is none at p.
+func readSelf(p uintptr, to []byte) bool {
+	mem, err := os.Open("/proc/self/mem")
+	if err != nil || int64(p) <= 0 {
+		return false
+	}
+	defer mem.Close()
+	n, _ := mem.ReadAt(to, int64(p))
+	return n == len(to)
+}
+
 // text reads a System.String.
 func (in *inspector) text(s uintptr) string {
 	n := int(in.call("string_length", s) & 0xffffffff)
+	if n > 0 && !readSelf(in.call("string_chars", s), make([]byte, 2*min(n, 2000))) {
+		return "(no text any more)"
+	}
 	u := unsafe.Slice((*uint16)(unsafe.Pointer(in.call("string_chars", s))), min(n, 2000))
 	r := make([]rune, len(u))
 	for i, c := range u {

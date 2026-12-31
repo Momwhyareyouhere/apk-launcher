@@ -387,6 +387,9 @@ func jniCallInstance(_ uintptr, obj, mid, arg uintptr, args [3]uintptr) uintptr 
 	if v, ok := androidPlaceholder(obj, m); ok {
 		return v
 	}
+	if v, ok := libraryBuilder(obj, cls, m); ok {
+		return v
+	}
 	jniReport("method call", jniMember{cls, m.name, m.sig})
 	return 0
 }
@@ -400,7 +403,11 @@ var placeholders = map[objectMethod]uintptr{} // guarded by jniObjMu
 
 func androidPlaceholder(obj uintptr, m jniMember) (uintptr, bool) {
 	i := strings.LastIndexByte(m.sig, ')')
-	if i < 0 || !strings.HasPrefix(m.sig[i+1:], "Landroid/") || !strings.HasSuffix(m.sig, ";") {
+	if i < 0 || !strings.HasSuffix(m.sig, ";") {
+		return 0, false
+	}
+	// Neither do the methods of Google's libraries that start a Task.
+	if r := m.sig[i+1:]; !strings.HasPrefix(r, "Landroid/") && r != "Lcom/google/android/gms/tasks/Task;" {
 		return 0, false
 	}
 	ret := m.sig[i+2 : len(m.sig)-1]
@@ -416,6 +423,25 @@ func androidPlaceholder(obj uintptr, m jniMember) (uintptr, bool) {
 		fmt.Fprintf(os.Stderr, "rbxrt: JNI: %s.%s%s: an empty %s stands in\n", m.class, m.name, m.sig, ret)
 	}
 	return v, true
+}
+
+// libraryBuilder: Google's libraries make their objects with builders:
+// Thing.newBuilder() gives a Thing$Builder, whose methods return itself and
+// whose build() returns the Thing. C# asks for them as plain Objects, so the
+// signature does not tell.
+func libraryBuilder(obj uintptr, cls string, m jniMember) (uintptr, bool) {
+	thing, isBuilder := strings.CutSuffix(cls, "$Builder")
+	i := strings.LastIndexByte(m.sig, ')')
+	if obj == 0 || !isBuilder || !strings.HasPrefix(cls, "com/google/") && !strings.HasPrefix(cls, "com/android/") {
+		return 0, false
+	}
+	switch ret := m.sig[i+1:]; {
+	case m.name == "build" && (ret == "Ljava/lang/Object;" || ret == "L"+thing+";"):
+		return NewFakeObject(thing), true
+	case ret == "Ljava/lang/Object;":
+		return obj, true
+	}
+	return 0, false
 }
 
 // jniCallStatic handles CallStatic<Type>Method: the class is the first
@@ -451,6 +477,16 @@ func jniCallStatic(cls, mid, arg uintptr, args [3]uintptr) uintptr {
 	if v, ok := jlangStatic(name, m, arg); ok {
 		jniTraceCall("static", name, m.name, v)
 		return v
+	}
+	// SomeClass.getInstance(...) gives the one object of that class, never null
+	if m.name == "getInstance" && strings.HasSuffix(m.sig, ")L"+name+";") {
+		v := NewFakeObject(name)
+		SetFakeMethodResult(name, m.name, v)
+		fmt.Fprintf(os.Stderr, "rbxrt: JNI: %s.getInstance: an empty object stands in\n", name)
+		return v
+	}
+	if m.name == "newBuilder" && strings.HasSuffix(m.sig, ";") && (strings.HasPrefix(name, "com/google/") || strings.HasPrefix(name, "com/android/")) {
+		return NewFakeObject(name + "$Builder")
 	}
 	jniReport("static call", jniMember{name, m.name, m.sig})
 	return 0

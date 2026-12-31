@@ -57,7 +57,10 @@ it and closes by itself. You stay signed in the next time.
 - **F11** switches fullscreen on and off (on Wayland desktops). So does Alt+Enter.
 - **Controller:** plug it in or pair it, before or while you play. Roblox and
   Unity games find it by themselves. In Subway Surfers, a stick or the D-pad
-  swipes, A is the hoverboard, and B or Start goes back.
+  swipes, A is the hoverboard, and B or Start goes back. In Temple Run 2, the
+  left stick leans, and the right stick or the D-pad swipes.
+- **Temple Run 2 on the keyboard:** the arrow keys turn, jump and slide; A and D
+  lean to the side, as tilting a phone does.
 - **Camera:** your avatar's face can copy yours. Choose **Allow camera** in the
   app's menu, start Roblox again, then turn on your camera in the game. Roblox
   decides which accounts and games may use it; in some games it turns itself off
@@ -77,9 +80,9 @@ Not every app works:
 | App | Does it work? |
 |---|---|
 | Roblox | Yes: sign-in, games and sound |
-| Unity games | Some do. Vector and Subway Surfers are playable |
+| Unity games | Some do. Vector, Subway Surfers and Temple Run 2 are playable |
 | Simple Java apps | Some do |
-| Apps made only for phones (ARM64) | Some do: Subway Surfers runs well. Roblox's phone version is too slow to play |
+| Apps made only for phones (ARM64) | Some do: Subway Surfers and Temple Run 2 run well. Roblox's phone version is too slow to play |
 
 Videos in Unity games need FFmpeg. Most Linux systems have it, and the Flatpak
 brings its own.
