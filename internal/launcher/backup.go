@@ -42,7 +42,7 @@ const (
 )
 
 // notSaves are the folders in an instance's data that a backup leaves out.
-var notSaves = []string{"lib", "cache", "external/il2cpp"}
+var notSaves = []string{"lib", "apks", "cache", "external/il2cpp"}
 
 // CanBackup says whether an instance's progress is in its data. Roblox keeps it
 // on its servers: a backup would only hold a copy of the login.

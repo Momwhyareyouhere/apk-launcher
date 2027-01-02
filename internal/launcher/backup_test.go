@@ -48,6 +48,7 @@ func backupGame(t *testing.T) (*Store, *Instance, string) {
 	put(t, in, "device_id", "abc")
 	put(t, in, "lib/arm64-v8a/libgame.so", "code")
 	put(t, in, "cache/x", "cached")
+	put(t, in, "apks/base.apk", "unpacked bundle")
 	put(t, in, "external/il2cpp/meta", "unpacked")
 	return s, in, app
 }
@@ -71,7 +72,7 @@ func TestBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range z.File {
-		if strings.Contains(f.Name, "lib/") || strings.Contains(f.Name, "cache") || strings.Contains(f.Name, "il2cpp") {
+		if strings.Contains(f.Name, "lib/") || strings.Contains(f.Name, "apks") || strings.Contains(f.Name, "cache") || strings.Contains(f.Name, "il2cpp") {
 			t.Errorf("%s is in the backup", f.Name)
 		}
 	}
@@ -90,6 +91,7 @@ func TestBackupRestore(t *testing.T) {
 	has(t, in, "shared_prefs/p.json", "coins 100")
 	has(t, in, "lib/arm64-v8a/libgame.so", "code 2")
 	has(t, in, "cache/x", "cached")
+	has(t, in, "apks/base.apk", "unpacked bundle")
 	has(t, in, "external/il2cpp/meta", "unpacked")
 	if st, err := os.Stat(filepath.Join(in.DataDir(), "device_id")); err != nil || !st.ModTime().Equal(old) {
 		t.Errorf("device_id's time: %v, want %v", st.ModTime(), old)
