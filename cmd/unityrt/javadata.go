@@ -284,3 +284,19 @@ func seedLocale() {
 	hostabi.SetFakeField(loc, "ENGLISH", l)
 	hostabi.SetFakeField(loc, "ROOT", l)
 }
+
+// seedSplits tells the app where the other APKs of its bundle are. Unity looks
+// into them for the data of an install-time asset pack (UnityDataAssetPack).
+func seedSplits(splits []string) {
+	if len(splits) == 0 {
+		return
+	}
+	var paths []uintptr
+	for _, p := range splits {
+		p, _ = filepath.Abs(p)
+		paths = append(paths, hostabi.NewJavaString(p))
+	}
+	for _, field := range []string{"splitSourceDirs", "splitPublicSourceDirs"} {
+		hostabi.SetFakeField("android/content/pm/ApplicationInfo", field, hostabi.NewObjectArray(paths))
+	}
+}

@@ -128,6 +128,7 @@ func run(args []string) error {
 			hostabi.UseTilt()
 		}
 		seedJava(dir, libDir, apkPath, apkPackage(apkPath))
+		seedSplits(sources[1:])
 		if err := seedJavaIO(apkPath); err != nil {
 			return err
 		}
@@ -157,6 +158,10 @@ func run(args []string) error {
 		seedFirebase(apkPath)
 		seedImangi(dir, apkPath)
 		seedCrossy(dir)
+		seedRovio(dir, apkPackage(apkPath))
+		seedFacebook()
+		seedPlayGames()
+		seedIntegrity()
 		seedPrefs(dir, apkPackage(apkPath))
 		// il2cpp's garbage collector pauses every thread with a signal before
 		// it collects. In the ARM64 mode the emulator delivers those
@@ -502,11 +507,15 @@ func playUnity(seconds int) error {
 	inspect := newInspector()
 	video := newVideoTest()
 	start := time.Now()
+	if traceCalls != nil {
+		go func() { // from the moment the game's code is there, in the first frame
+			for !traceCalls() {
+				time.Sleep(2 * time.Millisecond)
+			}
+		}()
+	}
 	frames := 0
 	for seconds == 0 || time.Since(start) < time.Duration(seconds)*time.Second {
-		if traceCalls != nil && traceCalls() {
-			traceCalls = nil
-		}
 		pumpInput(injectEvent)
 		taps = append(taps, controlTaps(frames)...)
 		tiltFrame()

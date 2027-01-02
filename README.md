@@ -61,6 +61,9 @@ it and closes by itself. You stay signed in the next time.
   left stick leans, and the right stick or the D-pad swipes.
 - **Temple Run 2 on the keyboard:** the arrow keys turn, jump and slide; A and D
   lean to the side, as tilting a phone does.
+- **Angry Birds 2:** pull the bird back with the mouse and let go. Starting takes
+  about two minutes, with a red "2" on white for a while, and it needs about
+  1.5 GB of memory.
 - **Crossy Road:** the arrow keys hop in all four directions, and Space hops
   forward. A stick or the D-pad does the same, and so does A.
 - **Camera:** your avatar's face can copy yours. Choose **Allow camera** in the
@@ -82,9 +85,9 @@ Not every app works:
 | App | Does it work? |
 |---|---|
 | Roblox | Yes: sign-in, games and sound |
-| Unity games | Some do. Vector, Subway Surfers, Temple Run 2 and Crossy Road are playable |
+| Unity games | Some do. Vector, Subway Surfers, Temple Run 2, Crossy Road and Angry Birds 2 are playable |
 | Simple Java apps | Some do |
-| Apps made only for phones (ARM64) | Some do: Subway Surfers, Temple Run 2 and Crossy Road run well. Roblox's phone version is too slow to play |
+| Apps made only for phones (ARM64) | Some do: Subway Surfers, Temple Run 2, Crossy Road and Angry Birds 2 run well. Roblox's phone version is too slow to play |
 
 Videos in Unity games need FFmpeg. Most Linux systems have it, and the Flatpak
 brings its own.

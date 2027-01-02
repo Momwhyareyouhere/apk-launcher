@@ -30,7 +30,7 @@ func traceArm64Calls() bool {
 		b := make([]byte, 8*256)
 		s := []string{}
 		add := func(v uint64) {
-			if d := int64(v) - int64(base); d > 0 && d < 0x4000000 && len(s) < 14 {
+			if d := int64(v) - int64(base); d > 0 && d < 0x8000000 && len(s) < 14 {
 				s = append(s, fmt.Sprintf("+%#x", d))
 			}
 		}

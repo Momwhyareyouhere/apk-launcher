@@ -8,6 +8,8 @@ import (
 	"os"
 	"syscall"
 	"unsafe"
+
+	"apk-launcher/internal/arm64emu"
 )
 
 const arm64HookBase = 1 << 40
@@ -17,7 +19,7 @@ var arm64Hooks []func(x *[31]uint64, sp uintptr)
 // Arm64Hook has f called whenever the emulated code enters the function at fn
 // (for diagnostics), with its registers. f must not call emulated code. The
 // first four instructions move to a piece of code of their own, which jumps
-// back; so this works only before the function has run, and not when one of
+// back; so this must not happen while they run, and does not work when one of
 // the four is a branch or reads relative to its own address (except adrp).
 func Arm64Hook(fn uintptr, f func(x *[31]uint64, sp uintptr)) error {
 	old := unsafe.Slice((*uint32)(unsafe.Pointer(fn)), 4)
@@ -74,5 +76,6 @@ func Arm64Hook(fn uintptr, f func(x *[31]uint64, sp uintptr)) error {
 	}
 	to := uint64(uintptr(unsafe.Pointer(&mem[0])))
 	old[0], old[1], old[2], old[3] = 0x58000050, 0xd61f0200, uint32(to), uint32(to>>32) // ldr x16, +8; br x16
+	arm64emu.JITFlush()
 	return nil
 }

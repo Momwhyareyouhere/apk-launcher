@@ -2,7 +2,7 @@
 
 What works, what came when, and what is still open. The technical notes on how
 each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
-31 December 2026, version 0.1.22.
+2 January 2027, version 0.1.23.
 
 ## Where it stands
 
@@ -32,7 +32,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 **Unity games**
 
 - [x] Graphics, touch, sound and saved settings; Vector is playable
-- [x] Subway Surfers, Temple Run 2 and Crossy Road are playable, in the ARM64 emulator
+- [x] Subway Surfers, Temple Run 2, Crossy Road and Angry Birds 2 are playable, in the ARM64 emulator
 - [x] Game controllers; in Subway Surfers they swipe. No rumble
 - [x] Backups of a game's progress, made and restored in the launcher
 - [~] Other games with only ARM libraries: LAC shows its first screen
@@ -53,6 +53,7 @@ each part was reached follow [below](#how-roblox-was-brought-up). Last updated:
 | 0.1.18 | 30 Dec | Game controllers, and the laptop stays awake while one is used |
 | 0.1.19 | 30 Dec | Camera in Roblox: the avatar's face copies yours |
 | 0.1.22 | 31 Dec | Crossy Road playable |
+| 0.1.23 | 2 Jan | Angry Birds 2 playable; smaller backups |
 | 0.1.21 | 31 Dec | Temple Run 2 playable; leaning with keys or a stick |
 | 0.1.20 | 31 Dec | Backups of a game's progress |
 | 0.1.17 | 30 Dec | Memory no longer grows while playing Subway Surfers |
@@ -479,6 +480,23 @@ Version 7.16.0, a Unity 6 game with ARM64 libraries. What it took:
 The exceptions were found with the new `UNITYRT_TRACE_CALLS` (`tracecalls.go`).
 The game picks its own frame rate: 30 pictures a second with high graphics on
 the test laptop. Purchases, ads and online play were not tested.
+
+## Angry Birds 2
+
+Unity 6, ARM64 only, with most of its data in an asset pack.
+
+- **Asset packs** (`javadata.go`): Unity finds them through
+  `ApplicationInfo.splitSourceDirs`, which was empty.
+- **Rovio's Beacon** (`rovio.go`): device details, without an advertising id.
+  The consent status is "unknown": an error made the game ask again forever,
+  and nobody has agreed to anything.
+- **Facebook and Play Games** (`facebook.go`, `playgames.go`): the game waits
+  for them. Nobody is signed in.
+- **Play Integrity** (`playgames.go`): answered truthfully with "not available".
+  Not confirmed yet: whether the event level that waited for it then starts.
+- **Key store** (`keystore.go`): AES-GCM with keys in the instance's folder. A
+  chest stayed dark without it.
+- **Backups**: the unpacked parts of a bundle (`apks`) are left out.
 
 ## Known open issues
 

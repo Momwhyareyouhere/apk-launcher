@@ -116,6 +116,9 @@ func rbxrtArm64Export(name *C.char, address C.uint64_t, _ unsafe.Pointer) {
 	}
 }
 
+// JITFlush forgets all translated code, after code was changed.
+func JITFlush() { C.a64_jit_flush() }
+
 // DumpThreads prints where every emulated thread is (to stderr): its PC, its
 // return address and the host function it is in. For finding hangs.
 func DumpThreads() { C.a64_dump_threads() }
